@@ -98,7 +98,7 @@ async def _row_ready_for_submission(db: AsyncSession, row_id: str, phone: str) -
     current_status = (await db.execute(
         select(SmsLog.status).where(SmsLog.id == row_id)
     )).scalar_one_or_none()
-    if current_status != "sending":
+    if current_status != "submitting":
         # The transaction-scoped recipient lock must be released even when STOP
         # has already changed the claimed row.
         await db.commit()
@@ -110,7 +110,7 @@ async def _row_ready_for_submission(db: AsyncSession, row_id: str, phone: str) -
     if opted_out:
         await db.execute(
             update(SmsLog).where(
-                SmsLog.id == row_id, SmsLog.status == "sending"
+                SmsLog.id == row_id, SmsLog.status == "submitting"
             ).values(
                 status="cancelled",
                 last_error="Recipient opted out before provider submission.",
@@ -195,7 +195,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     stale_before = now - SENDING_STALE_AFTER
     stale_rows = (await db.execute(
         select(SmsLog).where(
-            SmsLog.status == "sending",
+            SmsLog.status == "submitting",
             SmsLog.last_attempt_at < stale_before,
         ).limit(limit).with_for_update(skip_locked=True)
     )).scalars().all()
@@ -227,7 +227,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
         return 0
 
     for row in rows:
-        row.status = "sending"
+        row.status = "submitting"
         row.attempts += 1
         row.last_attempt_at = now
     await db.commit()
@@ -266,7 +266,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 provider_status = str(data.get("status") or "queued").lower()[:20]
                 if not sid:
                     await db.execute(
-                        update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
+                        update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "submitting").values(
                             status="uncertain",
                             last_error="Twilio returned no message SID; reconcile before retry.",
                         )
@@ -279,11 +279,11 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                                 else_=SmsLog.twilio_sid,
                             ),
                             status=case(
-                                (SmsLog.status == "sending", "uncertain"),
+                                (SmsLog.status == "submitting", "uncertain"),
                                 else_=SmsLog.status,
                             ),
                             last_error=case(
-                                (SmsLog.status == "sending", "Twilio returned an unrecognized status; reconcile with the stored SID."),
+                                (SmsLog.status == "submitting", "Twilio returned an unrecognized status; reconcile with the stored SID."),
                                 else_=SmsLog.last_error,
                             ),
                         )
@@ -298,11 +298,11 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                                 else_=SmsLog.twilio_sid,
                             ),
                             status=case(
-                                (SmsLog.status == "sending", provider_status),
+                                (SmsLog.status == "submitting", provider_status),
                                 else_=SmsLog.status,
                             ),
                             last_error=case(
-                                (SmsLog.status == "sending", None),
+                                (SmsLog.status == "submitting", None),
                                 else_=SmsLog.last_error,
                             ),
                         )
@@ -323,7 +323,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                     next_status = "uncertain"
                     message = "Provider HTTP response may be ambiguous; reconcile before retry."
                 await db.execute(
-                    update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
+                    update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "submitting").values(
                         status=next_status,
                         last_error=f"{message} HTTP {status_code}: {exc.response.text[:300]}",
                     )
@@ -331,13 +331,13 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 logger.warning("Twilio returned HTTP %s for outbox message %s (%s)", status_code, row.id, next_status)
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 await db.execute(
-                    update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
+                    update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "submitting").values(
                         status="failed", last_error=f"Connection failure: {str(exc)[:300]}",
                     )
                 )
             except (httpx.HTTPError, ValueError) as exc:
                 await db.execute(
-                    update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
+                    update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "submitting").values(
                         status="uncertain",
                         last_error=f"Provider outcome uncertain; reconcile before retry: {str(exc)[:300]}",
                     )
