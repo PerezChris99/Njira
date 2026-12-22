@@ -15,3 +15,24 @@ def test_confirmation_intents_are_explicit():
 def test_negated_confirmation_does_not_reserve():
     assert not _affirmative("Don't book it")
     assert not _affirmative("No, do not reserve this load")
+
+import pytest
+from app.services import agent_service
+
+
+@pytest.mark.asyncio
+async def test_gemini_client_initialization_failure_uses_deterministic_fallback(monkeypatch):
+    monkeypatch.setattr(agent_service.settings, "gemini_api_key", "test-key")
+
+    def fail_client_creation(*args, **kwargs):
+        raise RuntimeError("invalid local SDK configuration")
+
+    monkeypatch.setattr(agent_service.genai, "Client", fail_client_creation)
+    slots = await agent_service.extract_slots(
+        "I'm empty in Gulu, heading to Kampala tomorrow, twenty tonnes."
+    )
+
+    assert slots["origin"] == "gulu"
+    assert slots["destination"] == "kampala"
+    assert slots["capacity_tonnes"] == 20
+    assert slots["pickup_date"]

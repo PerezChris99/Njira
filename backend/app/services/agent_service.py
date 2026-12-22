@@ -90,8 +90,11 @@ async def extract_slots(text: str) -> dict:
         "Return JSON with origin, destination, capacity_tonnes, pickup_date (YYYY-MM-DD). "
         "Use null for unknown values. Never infer missing values. Transcript: " + text[:800]
     )
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = None
     try:
+        # Client setup belongs inside the fallback boundary: local SDK errors or
+        # invalid credentials must not interrupt deterministic extraction.
+        client = genai.Client(api_key=settings.gemini_api_key)
         response = await asyncio.wait_for(
             client.aio.models.generate_content(
                 model=settings.gemini_model,
@@ -115,10 +118,11 @@ async def extract_slots(text: str) -> dict:
     except Exception:
         logger.info("Gemini extraction unavailable or timed out; deterministic extraction used")
     finally:
-        try:
-            await client.aio.aclose()
-        except Exception:
-            pass
+        if client is not None:
+            try:
+                await client.aio.aclose()
+            except Exception:
+                pass
     return extracted
 
 def _affirmative(text: str) -> bool:

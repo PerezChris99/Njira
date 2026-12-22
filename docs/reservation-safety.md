@@ -14,3 +14,6 @@ The SQLite unit tests verify sequential behavior. SQLite does not implement Post
 
 ## External SMS delivery
 SMS rows use unique idempotency keys derived from reservation ID and recipient purpose. Outbox workers claim rows before sending. A process crash after Twilio accepts a message but before the message SID is committed has an uncertain outcome; exactly-once SMS cannot be claimed without provider-supported idempotency or reconciliation. Review failed/aged outbox rows before retrying manually.
+
+## Callback ordering and ambiguous responses
+Signed Twilio status callbacks are applied monotonically: an old queued or sent event cannot overwrite a later delivered state, and read may advance a delivered message. An uncertain outbox row can be reconciled by a verified provider callback. HTTP 429 is treated as an explicit rejection and retried with backoff; HTTP 408, redirects and 5xx responses are parked as uncertain because retrying could duplicate a message. Permanent 4xx request rejections are not retried.
