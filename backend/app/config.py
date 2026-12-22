@@ -102,7 +102,11 @@ class Settings(BaseSettings):
         if self.app_env in {"staging", "production"}:
             if self.debug:
                 raise ValueError("DEBUG must be false outside development")
-            if len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("development-only"):
+            if (
+                len(self.jwt_secret_key) < 32
+                or len(set(self.jwt_secret_key)) < 16
+                or self.jwt_secret_key.startswith("development-only")
+            ):
                 raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
             if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", self.admin_password_hash):
                 raise ValueError("ADMIN_PASSWORD_HASH must be a valid bcrypt hash")
@@ -135,9 +139,18 @@ class Settings(BaseSettings):
                 or any(marker in database_password.lower() for marker in ("replace", "change-me", "password", "example"))
             ):
                 raise ValueError("DATABASE_URL must contain a strong, non-placeholder database password")
-            if urlsplit(self.redis_url).scheme not in {"redis", "rediss"}:
-                raise ValueError("REDIS_URL must use redis:// or rediss://")
-            if not self.twilio_account_sid or not self.twilio_auth_token or len(self.twilio_auth_token) < 32:
+            redis_url = urlsplit(self.redis_url)
+            if (
+                redis_url.scheme not in {"redis", "rediss"}
+                or not redis_url.hostname
+                or redis_url.hostname.endswith((".example", ".example.com", ".test", ".invalid"))
+            ):
+                raise ValueError("REDIS_URL must use a real redis:// or rediss:// host")
+            if (
+                not self.twilio_account_sid
+                or len(self.twilio_auth_token) < 32
+                or len(set(self.twilio_auth_token)) < 16
+            ):
                 raise ValueError("A valid Twilio Account SID and Auth Token are required outside development")
             if not self.twilio_phone_number and not self.twilio_messaging_service_sid:
                 raise ValueError("Configure a Twilio number or Messaging Service SID")
@@ -145,7 +158,13 @@ class Settings(BaseSettings):
                 raise ValueError("Twilio signature validation must remain enabled outside development")
             if self.twilio_status_callback_url:
                 callback_url = urlsplit(self.twilio_status_callback_url)
-                if callback_url.scheme != "https" or not callback_url.hostname or callback_url.username or callback_url.password:
+                if (
+                    callback_url.scheme != "https"
+                    or not callback_url.hostname
+                    or callback_url.hostname.endswith((".example", ".example.com", ".test", ".invalid"))
+                    or callback_url.username
+                    or callback_url.password
+                ):
                     raise ValueError("TWILIO_STATUS_CALLBACK_URL must be an absolute HTTPS URL")
             origins = self.cors_origin_list
             if not origins or "*" in origins:
@@ -156,6 +175,7 @@ class Settings(BaseSettings):
                     parsed.scheme != "https"
                     or not parsed.hostname
                     or parsed.hostname in {"localhost", "127.0.0.1"}
+                    or parsed.hostname.endswith((".example", ".example.com", ".test", ".invalid"))
                     or parsed.username
                     or parsed.password
                     or parsed.path not in {"", "/"}
