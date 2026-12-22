@@ -1,6 +1,6 @@
 const variants = new Set([
-  "open","matched","reserved","confirmed","cancelled","error","in_progress","no_match","completed",
-  "pending","sending","queued","accepted","sent","delivered","read","failed","undelivered","uncertain",
+  "open","matched","reserved","confirmed","cancelled","expired","error","in_progress","no_match","completed",
+  "pending","submitting","sending","scheduled","queued","accepted","sent","delivered","read","failed","undelivered","uncertain","canceled",
 ]);
 
 export default function StatusBadge({status="open"}) {

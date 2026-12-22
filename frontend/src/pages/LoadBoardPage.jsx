@@ -14,7 +14,7 @@ export default function LoadBoardPage() {
       <div className="flex items-center justify-between rounded-2xl border border-line bg-white px-4 py-3 text-sm"><span className="text-muted">Marketplace records</span><strong className="font-display text-lg">{total}</strong></div>
       {loading ? <p className="py-10 text-center text-sm text-muted">Loading the load board…</p> : error ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p> :
         loads.length ? <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{loads.map((load) => <LoadCard key={load.id} load={load} />)}</div>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{loads.map((load) => <LoadCard key={load.id} load={load} onUpdated={refresh} />)}</div>
           <Pagination page={page} pageCount={pageCount} pageSize={pageSize} total={total} onPage={setPage} />
         </> :
           <div className="surface p-12 text-center"><Truck className="mx-auto text-muted" size={32} /><h2 className="font-display mt-4 text-xl font-extrabold">The board is empty</h2><p className="mt-2 text-sm text-muted">A shipper can add the first load in a few minutes.</p><Link to="/loads/new" className="button-primary mt-5">Post a load</Link></div>}

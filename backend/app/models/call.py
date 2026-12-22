@@ -1,10 +1,15 @@
 from datetime import datetime
-from sqlalchemy import DateTime, Float, Integer, String, Text
+
+from sqlalchemy import DateTime, Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.models.base import Base, CreatedAtMixin, IdMixin
+
 
 class Call(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "calls"
+    __table_args__ = (Index("ix_calls_created_at", "created_at"),)
+
     call_sid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     caller_phone: Mapped[str] = mapped_column(String(20), nullable=False)
     origin: Mapped[str | None] = mapped_column(String(120))

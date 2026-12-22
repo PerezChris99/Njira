@@ -11,7 +11,12 @@ from app.services.sms_service import _row_ready_for_submission, enqueue_sms
 @pytest.mark.asyncio
 async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     phone = "+256700000010"
+    provider_pending = SmsLog(
+        to_phone=phone, body="provider-pending", idempotency_key="reservation:provider-pending",
+        status="pending", twilio_sid="SM" + ("3" * 32),
+    )
     db_session.add_all([
+        provider_pending,
         LoadAlert(
             phone=phone, origin_key="gulu", destination_key="kampala",
             max_weight_tonnes=12, active=True,
@@ -26,7 +31,11 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
         ),
         SmsLog(
             to_phone=phone, body="in-flight", idempotency_key="reservation:in-flight",
-            status="sending",
+            status="submitting",
+        ),
+        SmsLog(
+            to_phone=phone, body="provider-sending", idempotency_key="reservation:provider-sending",
+            status="sending", twilio_sid="SM" + ("2" * 32),
         ),
     ])
     await db_session.commit()
@@ -43,6 +52,10 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     assert statuses["load-alert:one"] == "cancelled"
     assert statuses["reservation:one"] == "cancelled"
     assert statuses["reservation:in-flight"] == "uncertain"
+    assert statuses["reservation:provider-sending"] == "sending"
+    await db_session.refresh(provider_pending)
+    assert provider_pending.status == "pending"
+    assert provider_pending.twilio_sid == "SM" + ("3" * 32)
     # START clears global suppression but must not revive a pre-STOP claimed row.
     assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
     await db_session.commit()
@@ -83,3 +96,25 @@ async def test_invalid_number_and_unknown_keywords_are_ignored(db_session):
     assert await apply_sms_keyword(db_session, "+256700000012", "HELLO") == "ignored"
     await db_session.commit()
     assert await db_session.get(SmsOptOut, "+256700000012") is None
+
+
+@pytest.mark.asyncio
+async def test_stop_does_not_relabel_provider_known_failed_message(db_session):
+    phone = "+256700000013"
+    row = SmsLog(
+        to_phone=phone,
+        body="already submitted",
+        idempotency_key="provider-failed-before-stop",
+        status="failed",
+        twilio_sid="SM" + ("1" * 32),
+        attempts=1,
+    )
+    db_session.add(row)
+    await db_session.commit()
+
+    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    await db_session.commit()
+
+    await db_session.refresh(row)
+    assert row.status == "failed"
+    assert row.twilio_sid == "SM" + ("1" * 32)

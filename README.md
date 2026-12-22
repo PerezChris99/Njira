@@ -146,7 +146,8 @@ The project keeps an explicit distinction between what is implemented and what h
 - [Deployment](docs/deployment.md) — deployment configuration and service requirements
 - [Hardening](docs/hardening.md) — security and reliability controls
 - [Load testing](docs/load-test.md) — staging load-test approach
-- [Commercial-readiness audit](docs/commercial-readiness-audit.md) — implemented scope, known gaps and verification requirements
+- [Code-level audit](docs/code-audit.md) — end-to-end source review, corrective changes, remaining code gaps and validation gates
+- [Commercial-readiness audit](docs/commercial-readiness-audit.md) — product readiness and commercial limitations
 
 ## License
 

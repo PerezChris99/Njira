@@ -1,10 +1,12 @@
 import logging
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+
 from app.config import get_settings
 from app.db import engine
 from app.middleware.rate_limit import limiter
@@ -17,11 +19,13 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     yield
     await close_redis()
     await engine.dispose()
+
 
 app = FastAPI(
     title=settings.app_name,
@@ -41,7 +45,7 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Twilio-Signature"],
+    allow_headers=["Authorization", "Content-Type", "X-Twilio-Signature", "Idempotency-Key"],
 )
 
 from app.routes import auth, calls, dashboard, health, loads, sms, twilio_callbacks, twiml, ws  # noqa: E402
@@ -55,6 +59,7 @@ app.include_router(loads.router)
 app.include_router(calls.router)
 app.include_router(sms.router)
 app.include_router(dashboard.router)
+
 
 @app.get("/")
 async def root():

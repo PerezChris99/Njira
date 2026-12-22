@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.services.matching_service import PLACE_ALIASES, normalize_place
 
 class LoadCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     origin: str = Field(min_length=2, max_length=120)
     destination: str = Field(min_length=2, max_length=120)
     cargo: str = Field(min_length=2, max_length=160)
@@ -31,6 +33,18 @@ class LoadCreate(BaseModel):
         if normalize_place(self.origin) == normalize_place(self.destination):
             raise ValueError("Origin and destination must be different towns.")
         return self
+
+    @field_validator("cargo")
+    @classmethod
+    def nonblank_cargo(cls, value: str) -> str:
+        if len(value) < 2:
+            raise ValueError("Cargo description must contain at least two non-space characters.")
+        return value
+
+    @field_validator("shipper_name", "notes")
+    @classmethod
+    def optional_text_or_none(cls, value: str | None) -> str | None:
+        return value or None
 
     @field_validator("shipper_phone")
     @classmethod

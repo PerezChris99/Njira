@@ -76,3 +76,14 @@ def test_load_read_does_not_serialize_shipper_phone_or_consent_detail():
 def test_load_schema_rejects_same_origin_and_destination():
     with pytest.raises(ValidationError):
         LoadCreate(**payload(destination="GULU"))
+
+
+def test_load_schema_rejects_blank_cargo_after_whitespace_normalization():
+    with pytest.raises(ValidationError):
+        LoadCreate(**payload(cargo="   "))
+
+
+def test_load_schema_normalizes_user_supplied_text():
+    load = LoadCreate(**payload(cargo="  maize  ", shipper_name="  Shipper  "))
+    assert load.cargo == "maize"
+    assert load.shipper_name == "Shipper"

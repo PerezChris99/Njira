@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.services.load_service import expire_open_loads
 from app.auth import require_admin
 from app.db import get_db
 from app.models.call import Call
@@ -18,15 +19,17 @@ async def _count(db: AsyncSession, model, *conditions):
 
 @router.get("/summary")
 async def dashboard_summary(db: AsyncSession = Depends(get_db)):
+    await expire_open_loads(db)
     total_loads = await _count(db, Load)
     open_loads = await _count(db, Load, Load.status == "open")
     reserved_loads = await _count(db, Load, Load.status == "reserved")
     confirmed_loads = await _count(db, Load, Load.status == "confirmed")
     cancelled_loads = await _count(db, Load, Load.status == "cancelled")
+    expired_loads = await _count(db, Load, Load.status == "expired")
     total_calls = await _count(db, Call)
     reservations = await _count(db, Reservation)
     matched = await _count(db, Call, Call.outcome.in_(["matched", "reserved"]))
-    sms_pending = await _count(db, SmsLog, SmsLog.status.in_(["pending", "sending", "queued", "accepted"]))
+    sms_pending = await _count(db, SmsLog, SmsLog.status.in_(["pending", "submitting", "sending", "scheduled", "queued", "accepted"]))
     sms_failed = await _count(db, SmsLog, SmsLog.status.in_(["failed", "undelivered", "uncertain"]))
     sms_delivered = await _count(db, SmsLog, SmsLog.status.in_(["delivered", "read"]))
     return {
@@ -35,6 +38,7 @@ async def dashboard_summary(db: AsyncSession = Depends(get_db)):
         "loads_reserved":reserved_loads,
         "loads_confirmed":confirmed_loads,
         "loads_cancelled":cancelled_loads,
+        "loads_expired":expired_loads,
         "calls_total":total_calls,
         "reservations_total":reservations,
         "match_rate":round((matched / total_calls) * 100, 1) if total_calls else 0,

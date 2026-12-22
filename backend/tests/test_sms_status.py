@@ -7,7 +7,10 @@ from app.services.sms_service import should_apply_provider_status
     ("current", "incoming", "expected"),
     [
         ("pending", "queued", True),
-        ("sending", "queued", True),
+        ("submitting", "queued", True),
+        ("submitting", "sending", True),
+        ("queued", "sending", True),
+        ("sending", "queued", False),
         ("queued", "sent", True),
         ("sent", "delivered", True),
         ("delivered", "read", True),

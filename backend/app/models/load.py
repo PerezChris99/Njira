@@ -1,15 +1,29 @@
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Numeric, String, Text
+
+from sqlalchemy import (
+    Boolean, CheckConstraint, DateTime, Index, Numeric, String, Text, UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.models.base import Base, CreatedAtMixin, IdMixin
+
 
 class Load(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "loads"
     __table_args__ = (
         Index("ix_loads_route_status_pickup", "status", "origin_key", "destination_key", "pickup_date"),
         Index("ix_loads_status_weight", "status", "weight_tonnes"),
-        CheckConstraint("status IN ('open','reserved','confirmed','cancelled')", name="ck_loads_status"),
+        UniqueConstraint("idempotency_key", name="uq_loads_idempotency_key"),
+        CheckConstraint("status IN ('open','reserved','confirmed','cancelled','expired')", name="ck_loads_status"),
+        CheckConstraint("weight_tonnes > 0 AND weight_tonnes <= 100", name="ck_loads_weight_range"),
+        CheckConstraint("price > 0 AND price <= 100000000000", name="ck_loads_positive_price"),
+        CheckConstraint("origin_key <> destination_key", name="ck_loads_distinct_route"),
+        CheckConstraint(
+            "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR "
+            "(idempotency_key IS NOT NULL AND request_fingerprint IS NOT NULL)",
+            name="ck_loads_idempotency_pair",
+        ),
     )
     origin: Mapped[str] = mapped_column(String(120), nullable=False)
     origin_key: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -26,3 +40,5 @@ class Load(IdMixin, CreatedAtMixin, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
     notes: Mapped[str | None] = mapped_column(Text)
     reserved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
