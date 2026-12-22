@@ -26,6 +26,18 @@ services:
       retries: 20
     restart: unless-stopped
 
+  migrate:
+    build:
+      context: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://njira:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/njira
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build:
       context: ./backend
@@ -36,8 +48,8 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:
@@ -57,8 +69,8 @@ services:
       REDIS_URL: redis://redis:6379/0
     command: ["python", "-m", "scripts.run_sms_worker"]
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   frontend:
