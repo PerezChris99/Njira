@@ -15,7 +15,7 @@ class Load(IdMixin, CreatedAtMixin, Base):
         Index("ix_loads_route_status_pickup", "status", "origin_key", "destination_key", "pickup_date"),
         Index("ix_loads_status_weight", "status", "weight_tonnes"),
         UniqueConstraint("idempotency_key", name="uq_loads_idempotency_key"),
-        CheckConstraint("status IN ('open','reserved','confirmed','cancelled')", name="ck_loads_status"),
+        CheckConstraint("status IN ('open','reserved','confirmed','cancelled','expired')", name="ck_loads_status"),
         CheckConstraint("weight_tonnes > 0 AND weight_tonnes <= 100", name="ck_loads_weight_range"),
         CheckConstraint("price > 0", name="ck_loads_positive_price"),
         CheckConstraint("origin_key <> destination_key", name="ck_loads_distinct_route"),
