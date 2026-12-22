@@ -13,8 +13,8 @@ export default function SmsOutboxPage() {
   const [error, setError] = useState("");
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
       const { data } = await api.get("/api/sms", {
         params:{limit:PAGE_SIZE, offset:(page - 1) * PAGE_SIZE},
@@ -25,7 +25,7 @@ export default function SmsOutboxPage() {
     } catch {
       setError("Could not load SMS delivery records.");
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, [page]);
 
@@ -45,7 +45,7 @@ export default function SmsOutboxPage() {
         <button className="button-secondary" onClick={refresh}><RefreshCw size={15} /> Refresh</button>
       </div>
       <div className="rounded-xl border border-sky-100 bg-sky-50 p-4 text-sm leading-6 text-sky-900">
-        Message bodies and full phone numbers are not shown here. Entries marked <strong>uncertain</strong> may have been accepted by Twilio; reconcile the provider SID in Twilio before considering a resend.
+        Message bodies and full phone numbers are not shown here. Entries marked <strong>uncertain</strong> may have been accepted by Twilio. Use <strong>Check Twilio</strong> to refresh the provider status; Njira does not blindly resend ambiguous messages.
       </div>
       <section className="surface overflow-hidden">
         {loading ? <p className="p-8 text-sm text-muted">Loading SMS records…</p>
@@ -53,7 +53,7 @@ export default function SmsOutboxPage() {
           : items.length ? (
             <div className="divide-y divide-line">
               {items.map((item) => (
-                <SmsOutboxItem key={item.id} item={item} onReconciled={refresh} />
+                <SmsOutboxItem key={item.id} item={item} onReconciled={() => refresh(false)} />
               ))}
             </div>
           ) : (
