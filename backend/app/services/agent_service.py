@@ -127,7 +127,11 @@ async def extract_slots(text: str) -> dict:
             try:
                 await client.aio.aclose()
             except Exception:
-                pass
+                logger.debug("Gemini async client cleanup failed", exc_info=True)
+            try:
+                client.close()
+            except Exception:
+                logger.debug("Gemini sync client cleanup failed", exc_info=True)
     return extracted
 
 
