@@ -1,6 +1,7 @@
 from functools import lru_cache
 import re
 from urllib.parse import urlsplit
+from typing import Literal
 
 from pydantic import EmailStr, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,7 +24,7 @@ class Settings(BaseSettings):
     database_max_overflow: int = Field(default=10, ge=0, le=100)
 
     jwt_secret_key: str = "development-only-change-this-secret-before-deploy"
-    jwt_algorithm: str = "HS256"
+    jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_access_token_minutes: int = Field(default=30, ge=5, le=1440)
     admin_email: EmailStr = "admin@example.com"
     admin_password_hash: str = ""
