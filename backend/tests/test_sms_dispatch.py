@@ -99,3 +99,33 @@ async def test_provider_failed_message_with_sid_is_never_submitted_again(db_sess
     stored = await db_session.get(SmsLog, row.id)
     assert stored.status == "failed"
     assert stored.twilio_sid == "SM" + ("c" * 32)
+
+
+@pytest.mark.asyncio
+async def test_pending_message_with_provider_sid_is_never_submitted_again(db_session, monkeypatch):
+    monkeypatch.setattr(sms_service.settings, "twilio_account_sid", "AC" + ("a" * 32))
+    monkeypatch.setattr(sms_service.settings, "twilio_auth_token", "t" * 32)
+    monkeypatch.setattr(sms_service.settings, "twilio_phone_number", "+256700000001")
+    monkeypatch.setattr(sms_service.settings, "twilio_messaging_service_sid", "")
+
+    client = FakeAsyncClient()
+    monkeypatch.setattr(sms_service.httpx, "AsyncClient", lambda *a, **kw: client)
+
+    row = SmsLog(
+        idempotency_key="sms-provider-pending-with-sid-001",
+        to_phone="+256700000005",
+        body="test",
+        status="pending",
+        attempts=1,
+        twilio_sid="SM" + ("f" * 32),
+    )
+    db_session.add(row)
+    await db_session.commit()
+
+    attempted = await dispatch_pending_sms(db_session, limit=1)
+
+    assert attempted == 0
+    assert client.calls == 0
+    stored = await db_session.get(SmsLog, row.id)
+    assert stored.status == "pending"
+    assert stored.twilio_sid == "SM" + ("f" * 32)
