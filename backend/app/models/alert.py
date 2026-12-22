@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Index, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -40,7 +41,7 @@ class LoadAlert(IdMixin, CreatedAtMixin, Base):
     phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     origin_key: Mapped[str] = mapped_column(String(120), nullable=False)
     destination_key: Mapped[str] = mapped_column(String(120), nullable=False)
-    max_weight_tonnes: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False)
+    max_weight_tonnes: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     pickup_date: Mapped[date | None] = mapped_column(Date)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
