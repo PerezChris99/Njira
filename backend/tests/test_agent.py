@@ -70,3 +70,28 @@ def test_plain_numeric_capacity_reply_is_understood():
 def test_plain_word_capacity_reply_is_understood():
     state = SessionState(call_sid="CA5", caller_phone="+256700000001")
     assert _contextualize_slots(state, "twenty five", {})["capacity_tonnes"] == 25
+
+
+
+@pytest.mark.asyncio
+async def test_opted_out_reservation_returns_clear_conversation_response(db_session, monkeypatch):
+    from app.services import agent_service
+    from app.services.reservation_service import ReservationSmsConsentError
+
+    async def reject_reservation(*args, **kwargs):
+        raise ReservationSmsConsentError("participant opted out")
+
+    monkeypatch.setattr(agent_service, "reserve_load", reject_reservation)
+    state = SessionState(
+        call_sid="CA-optout-agent",
+        caller_phone="+256700000001",
+        origin="gulu",
+        destination="kampala",
+        capacity_tonnes=10,
+        selected_load_id="load-123",
+    )
+
+    reply = await agent_service.process_utterance(db_session, state, "Yes, book it")
+
+    assert "opted out of SMS" in reply
+    assert "START" in reply
