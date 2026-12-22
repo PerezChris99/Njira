@@ -1,7 +1,6 @@
 from functools import lru_cache
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -40,6 +39,17 @@ class Settings(BaseSettings):
             raise ValueError("APP_ENV must be development, test, staging, or production")
         return normalized
 
+    @model_validator(mode="after")
+    def enforce_production_secrets(self):
+        if self.app_env in {"staging", "production"}:
+            if len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("development-only"):
+                raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
+            if not self.admin_password_hash:
+                raise ValueError("ADMIN_PASSWORD_HASH is required outside development")
+            if not self.public_base_url.startswith("https://"):
+                raise ValueError("PUBLIC_BASE_URL must be HTTPS outside development")
+        return self
+
     @property
     def is_development(self) -> bool:
         return self.app_env in {"development", "test"}
@@ -47,7 +57,6 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
-
 
 @lru_cache
 def get_settings() -> Settings:
