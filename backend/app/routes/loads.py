@@ -10,7 +10,7 @@ from app.models.load import Load
 from app.models.reservation import Reservation
 from app.schemas.load import LoadCreate, LoadPage, LoadRead
 from app.services.load_service import cancel_load as cancel_load_record
-from app.services.load_service import create_load, list_loads
+from app.services.load_service import create_load, expire_open_loads, list_loads
 
 router = APIRouter(prefix="/api/loads", tags=["loads"], dependencies=[Depends(require_admin)])
 
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/loads", tags=["loads"], dependencies=[Depends(re
 async def get_loads(
     limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    status: str | None = Query(None, pattern="^(open|reserved|confirmed|cancelled)$"),
+    status: str | None = Query(None, pattern="^(open|reserved|confirmed|cancelled|expired)$"),
     db: AsyncSession = Depends(get_db),
 ):
     rows, total = await list_loads(db, limit, offset, status)
@@ -43,6 +43,7 @@ async def post_load(
 
 @router.get("/{load_id}", response_model=LoadRead)
 async def get_load_by_id(load_id: str, db: AsyncSession = Depends(get_db)):
+    await expire_open_loads(db)
     load = await db.get(Load, load_id)
     if not load:
         raise HTTPException(status_code=404, detail="Load not found")
