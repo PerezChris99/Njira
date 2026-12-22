@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 import pytest
+from sqlalchemy import func, select
 from app.models.load import Load
 from app.services import sms_service
 from app.services.reservation_service import reserve_load
