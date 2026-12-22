@@ -198,7 +198,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 data = response.json()
                 sid = data.get("sid")
                 provider_status = str(data.get("status") or "queued").lower()[:20]
-                if not sid or provider_status not in (_PROVIDER_STATUS_RANK | _PROVIDER_FAILURE_TERMINAL):
+                if not sid or provider_status not in (set(_PROVIDER_STATUS_RANK) | _PROVIDER_FAILURE_TERMINAL):
                     await db.execute(
                         update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
                             status="uncertain",
