@@ -41,6 +41,8 @@ async def find_best_load(db: AsyncSession, origin: str, destination: str, capaci
         return None
     start = datetime.combine(pickup_date.date(), time.min, tzinfo=pickup_date.tzinfo or timezone.utc)
     end = start + timedelta(days=1)
+    # For today's search, never offer inventory whose pickup time has passed.
+    search_from = max(start, datetime.now(pickup_date.tzinfo or timezone.utc))
     statement = (
         select(Load).where(
             Load.status == "open",
@@ -49,7 +51,7 @@ async def find_best_load(db: AsyncSession, origin: str, destination: str, capaci
             Load.destination_key == destination_key,
             Load.currency == currency,
             Load.weight_tonnes <= Decimal(str(capacity_tonnes)),
-            Load.pickup_date >= start,
+            Load.pickup_date >= search_from,
             Load.pickup_date < end,
         ).order_by(Load.price.desc(), Load.pickup_date.asc(), Load.created_at.asc()).limit(1)
     )

@@ -1,10 +1,15 @@
 import logging
 from datetime import datetime, timedelta, timezone
+
 import httpx
 from sqlalchemy import and_, case, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.config import get_settings
 from app.models.sms import SmsLog
+from app.models.sms_opt_out import SmsOptOut
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -47,20 +52,65 @@ def retry_delay_seconds(attempts: int) -> int:
     return min(300, 15 * (2 ** max(0, attempts - 1)))
 
 async def enqueue_sms(db: AsyncSession, to_phone: str, body: str, idempotency_key: str) -> SmsLog:
+    opted_out = await db.get(SmsOptOut, to_phone)
+    values = {
+        "to_phone": to_phone,
+        "body": body,
+        "idempotency_key": idempotency_key,
+        "status": "cancelled" if opted_out else "pending",
+        "last_error": "Recipient opted out of SMS." if opted_out else None,
+    }
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        statement = pg_insert(SmsLog).values(**values).on_conflict_do_nothing(
+            index_elements=[SmsLog.idempotency_key]
+        ).returning(SmsLog.id)
+        inserted_id = (await db.execute(statement)).scalar_one_or_none()
+        if inserted_id:
+            return await db.get(SmsLog, inserted_id)
+    elif dialect == "sqlite":
+        statement = sqlite_insert(SmsLog).values(**values).on_conflict_do_nothing(
+            index_elements=[SmsLog.idempotency_key]
+        ).returning(SmsLog.id)
+        inserted_id = (await db.execute(statement)).scalar_one_or_none()
+        if inserted_id:
+            return await db.get(SmsLog, inserted_id)
+
     existing = (await db.execute(
         select(SmsLog).where(SmsLog.idempotency_key == idempotency_key)
     )).scalar_one_or_none()
-    if existing:
+    if existing is not None:
         return existing
-    row = SmsLog(
-        to_phone=to_phone,
-        body=body,
-        idempotency_key=idempotency_key,
-        status="pending",
-    )
+
+    row = SmsLog(**values)
     db.add(row)
     await db.flush()
     return row
+
+async def _row_ready_for_submission(db: AsyncSession, row_id: str, phone: str) -> bool:
+    """Re-check row state and SMS consent after the batch claim has committed."""
+    current_status = (await db.execute(
+        select(SmsLog.status).where(SmsLog.id == row_id)
+    )).scalar_one_or_none()
+    if current_status != "sending":
+        return False
+
+    opted_out = (await db.execute(
+        select(SmsOptOut.phone).where(SmsOptOut.phone == phone)
+    )).scalar_one_or_none()
+    if opted_out:
+        await db.execute(
+            update(SmsLog).where(
+                SmsLog.id == row_id, SmsLog.status == "sending"
+            ).values(
+                status="cancelled",
+                last_error="Recipient opted out before provider submission.",
+            )
+        )
+        await db.commit()
+        return False
+    return True
+
 
 async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     """
@@ -115,6 +165,11 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     accepted = 0
     async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
         for row in rows:
+            # STOP can change a claimed row to cancelled/uncertain. START removes
+            # global suppression but must not revive that already-claimed message.
+            if not await _row_ready_for_submission(db, row.id, row.to_phone):
+                continue
+
             payload = {"To": row.to_phone, "Body": row.body}
             if settings.twilio_messaging_service_sid:
                 payload["MessagingServiceSid"] = settings.twilio_messaging_service_sid

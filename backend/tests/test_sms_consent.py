@@ -1,0 +1,85 @@
+import pytest
+from sqlalchemy import select
+
+from app.models.alert import LoadAlert
+from app.models.sms import SmsLog
+from app.models.sms_opt_out import SmsOptOut
+from app.services.sms_consent_service import apply_sms_keyword
+from app.services.sms_service import _row_ready_for_submission, enqueue_sms
+
+
+@pytest.mark.asyncio
+async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
+    phone = "+256700000010"
+    db_session.add_all([
+        LoadAlert(
+            phone=phone, origin_key="gulu", destination_key="kampala",
+            max_weight_tonnes=12, active=True,
+        ),
+        SmsLog(
+            to_phone=phone, body="load alert", idempotency_key="load-alert:one",
+            status="pending",
+        ),
+        SmsLog(
+            to_phone=phone, body="reservation", idempotency_key="reservation:one",
+            status="pending",
+        ),
+        SmsLog(
+            to_phone=phone, body="in-flight", idempotency_key="reservation:in-flight",
+            status="sending",
+        ),
+    ])
+    await db_session.commit()
+
+    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    await db_session.commit()
+
+    alert = (await db_session.execute(select(LoadAlert).where(LoadAlert.phone == phone))).scalar_one()
+    assert alert.active is False
+    opt_out = await db_session.get(SmsOptOut, phone)
+    assert opt_out is not None
+    messages = (await db_session.execute(select(SmsLog).where(SmsLog.to_phone == phone))).scalars().all()
+    statuses = {row.idempotency_key: row.status for row in messages}
+    assert statuses["load-alert:one"] == "cancelled"
+    assert statuses["reservation:one"] == "cancelled"
+    assert statuses["reservation:in-flight"] == "uncertain"
+    # START clears global suppression but must not revive a pre-STOP claimed row.
+    assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
+    await db_session.commit()
+    in_flight = next(row for row in messages if row.idempotency_key == "reservation:in-flight")
+    assert await _row_ready_for_submission(db_session, in_flight.id, phone) is False
+
+    # Duplicate STOP webhooks are idempotent.
+    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    await db_session.commit()
+
+    blocked = await enqueue_sms(db_session, phone, "future message", "future-key")
+    assert blocked.status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_start_clears_global_opt_out_but_does_not_reactivate_alerts(db_session):
+    phone = "+256700000011"
+    db_session.add(SmsOptOut(phone=phone))
+    db_session.add(LoadAlert(
+        phone=phone, origin_key="gulu", destination_key="kampala",
+        max_weight_tonnes=12, active=False,
+    ))
+    await db_session.commit()
+
+    assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
+    await db_session.commit()
+
+    assert await db_session.get(SmsOptOut, phone) is None
+    alert = (await db_session.execute(select(LoadAlert).where(LoadAlert.phone == phone))).scalar_one()
+    assert alert.active is False
+    allowed = await enqueue_sms(db_session, phone, "future message", "after-start")
+    assert allowed.status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_invalid_number_and_unknown_keywords_are_ignored(db_session):
+    assert await apply_sms_keyword(db_session, "0700000001", "STOP") == "ignored"
+    assert await apply_sms_keyword(db_session, "+256700000012", "HELLO") == "ignored"
+    await db_session.commit()
+    assert await db_session.get(SmsOptOut, "+256700000012") is None

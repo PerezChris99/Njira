@@ -1,7 +1,9 @@
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
-import re
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
 from app.services.matching_service import PLACE_ALIASES, normalize_place
 
 class LoadCreate(BaseModel):
@@ -23,6 +25,12 @@ class LoadCreate(BaseModel):
         if normalize_place(value) not in PLACE_ALIASES.values():
             raise ValueError("This first release supports only the towns listed in Njira's corridor coverage.")
         return value.strip()
+
+    @model_validator(mode="after")
+    def distinct_route(self):
+        if normalize_place(self.origin) == normalize_place(self.destination):
+            raise ValueError("Origin and destination must be different towns.")
+        return self
 
     @field_validator("shipper_phone")
     @classmethod
@@ -66,9 +74,7 @@ class LoadRead(BaseModel):
     pickup_date: datetime
     price: Decimal
     currency: str
-    shipper_phone: str
     shipper_name: str | None
-    shipper_sms_consent: bool
     status: str
     notes: str | None
     created_at: datetime

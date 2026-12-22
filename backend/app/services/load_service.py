@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +8,9 @@ from app.models.load import Load
 from app.schemas.load import LoadCreate
 from app.services.matching_service import currency_for_origin, normalize_place
 from app.services.sms_service import enqueue_sms
+
+EAT = ZoneInfo("Africa/Kampala")
+
 
 async def create_load(db: AsyncSession, payload: LoadCreate) -> Load:
     expected_currency = currency_for_origin(payload.origin)
@@ -28,6 +32,7 @@ async def create_load(db: AsyncSession, payload: LoadCreate) -> Load:
         LoadAlert.active.is_(True),
         LoadAlert.origin_key == load.origin_key,
         LoadAlert.destination_key == load.destination_key,
+        LoadAlert.pickup_date == load.pickup_date.astimezone(EAT).date(),
         LoadAlert.max_weight_tonnes >= load.weight_tonnes,
         or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
     ))).scalars().all()
