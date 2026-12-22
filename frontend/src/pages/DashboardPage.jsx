@@ -33,6 +33,7 @@ export default function DashboardPage() {
     {name:"Open",value:summary?.loads_open || 0},
     {name:"Reserved",value:summary?.loads_reserved || 0},
     {name:"Confirmed",value:summary?.loads_confirmed || 0},
+    {name:"Expired",value:summary?.loads_expired || 0},
   ];
 
   return (
