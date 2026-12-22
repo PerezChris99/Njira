@@ -6,6 +6,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.config import get_settings
 from app.db import SessionLocal
 from app.middleware.twilio_signature import validate_websocket
+from app.middleware.client_ip import get_client_address
 from app.redis_client import get_redis
 from app.schemas.session import SessionState
 from app.services.agent_service import process_utterance
@@ -19,7 +20,7 @@ REPLAY_WINDOW_SECONDS = 15
 MAX_CACHED_TURNS = 10
 
 async def allow_socket(websocket: WebSocket) -> bool:
-    key = f"ws-rate:{websocket.client.host if websocket.client else 'unknown'}"
+    key = f"ws-rate:{get_client_address(websocket)}"
     try:
         redis = await get_redis()
         count = await redis.incr(key)
