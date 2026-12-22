@@ -9,7 +9,6 @@ from app.models.load import Load
 from app.services.matching_service import normalize_place
 
 EAT = ZoneInfo("Africa/Kampala")
-
 SEEDS = [
     ("Gulu", "Kampala", "maize", 12, 45000, "UGX", 1),
     ("Gulu", "Kampala", "sunflower seed", 8, 38000, "UGX", 1),
@@ -18,7 +17,7 @@ SEEDS = [
     ("Mombasa", "Nairobi", "cement", 20, 165000, "KES", 2),
     ("Eldoret", "Kisumu", "fertiliser", 14, 72000, "KES", 1),
     ("Kampala", "Kigali", "packaged food", 10, 960000, "UGX", 2),
-    ("Kigali", "Kampala", "tea", 6, 710000, "UGX", 3),
+    ("Kigali", "Kampala", "tea", 6, 710000, "RWF", 3),
     ("Jinja", "Mbarara", "steel products", 16, 88000, "UGX", 2),
     ("Nairobi", "Eldoret", "building materials", 15, 112000, "KES", 3),
     ("Fort Portal", "Arua", "beans", 9, 52000, "UGX", 3),
@@ -29,6 +28,8 @@ async def main():
     shipper_phone = os.getenv("SEED_SHIPPER_PHONE", "").strip()
     if not shipper_phone:
         raise SystemExit("Set SEED_SHIPPER_PHONE to a phone number you control before seeding.")
+    if not shipper_phone.startswith("+"):
+        raise SystemExit("SEED_SHIPPER_PHONE must be an international E.164 number.")
     now = datetime.now(EAT)
     created = 0
     async with SessionLocal() as db:
@@ -47,7 +48,7 @@ async def main():
                 destination=destination, destination_key=normalize_place(destination),
                 cargo=cargo, weight_tonnes=Decimal(str(tonnes)), pickup_date=pickup,
                 price=Decimal(str(price)), currency=currency, shipper_phone=shipper_phone,
-                shipper_name="Njira Demo Shipper", status="open",
+                shipper_name="Njira Demo Shipper", shipper_sms_consent=True, status="open",
                 notes="Demo data. Replace shipper details before any live transaction.",
             ))
             created += 1

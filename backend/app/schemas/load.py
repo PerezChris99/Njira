@@ -13,6 +13,7 @@ class LoadCreate(BaseModel):
     currency: str = Field(default="UGX", min_length=3, max_length=3)
     shipper_phone: str = Field(min_length=9, max_length=20)
     shipper_name: str | None = Field(default=None, max_length=160)
+    shipper_sms_consent: bool
     notes: str | None = Field(default=None, max_length=2000)
 
     @field_validator("shipper_phone")
@@ -40,6 +41,13 @@ class LoadCreate(BaseModel):
             raise ValueError("Pickup date must be in the future")
         return value
 
+    @field_validator("shipper_sms_consent")
+    @classmethod
+    def consent_required(cls, value: bool) -> bool:
+        if value is not True:
+            raise ValueError("Shipper SMS consent is required for reservation notifications")
+        return value
+
 class LoadRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -52,6 +60,7 @@ class LoadRead(BaseModel):
     currency: str
     shipper_phone: str
     shipper_name: str | None
+    shipper_sms_consent: bool
     status: str
     notes: str | None
     created_at: datetime

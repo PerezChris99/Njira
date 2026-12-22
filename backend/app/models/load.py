@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy import DateTime, Index, Numeric, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, CreatedAtMixin, IdMixin
 
@@ -9,6 +9,7 @@ class Load(IdMixin, CreatedAtMixin, Base):
     __table_args__ = (
         Index("ix_loads_route_status_pickup", "status", "origin_key", "destination_key", "pickup_date"),
         Index("ix_loads_status_weight", "status", "weight_tonnes"),
+        CheckConstraint("status IN ('open','reserved','confirmed','cancelled')", name="ck_loads_status"),
     )
     origin: Mapped[str] = mapped_column(String(120), nullable=False)
     origin_key: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -21,6 +22,7 @@ class Load(IdMixin, CreatedAtMixin, Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="UGX")
     shipper_phone: Mapped[str] = mapped_column(String(20), nullable=False)
     shipper_name: Mapped[str | None] = mapped_column(String(160))
+    shipper_sms_consent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
     notes: Mapped[str | None] = mapped_column(Text)
     reserved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
