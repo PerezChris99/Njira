@@ -1,6 +1,6 @@
 import re
 
-from sqlalchemy import delete, text, update
+from sqlalchemy import and_, delete, or_, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,7 +68,10 @@ async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
             update(SmsLog)
             .where(
                 SmsLog.to_phone == normalized_phone,
-                SmsLog.status.in_(["pending", "failed"]),
+                or_(
+                    SmsLog.status == "pending",
+                    and_(SmsLog.status == "failed", SmsLog.twilio_sid.is_(None)),
+                ),
             )
             .values(
                 status="cancelled",
