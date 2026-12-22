@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Index, Numeric, String
+from sqlalchemy import Boolean, Date, DateTime, Index, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin
@@ -15,6 +15,17 @@ class LoadAlert(IdMixin, CreatedAtMixin, Base):
             "destination_key",
             "pickup_date",
             "active",
+        ),
+        Index(
+            "uq_load_alerts_active_subscription",
+            "phone",
+            "origin_key",
+            "destination_key",
+            "max_weight_tonnes",
+            "pickup_date",
+            unique=True,
+            postgresql_where=text("active IS TRUE"),
+            sqlite_where=text("active = 1"),
         ),
     )
 
