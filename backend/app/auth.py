@@ -16,7 +16,7 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
-        return value.lower()
+        return value.strip().lower()
 
 def create_access_token(subject: str) -> str:
     now = datetime.now(timezone.utc)
