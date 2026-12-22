@@ -17,7 +17,9 @@ async def voice_complete(request: Request):
     validate_webhook(request, form, request.headers.get("x-twilio-signature"))
     call_sid = str(form.get("CallSid", ""))
     if call_sid:
-        duration = form.get("CallDuration")
+        # ConversationRelay's <Connect action> callback reports SessionDuration;
+        # retain CallDuration as a fallback for ordinary Voice completion payloads.
+        duration = form.get("SessionDuration") or form.get("CallDuration")
         try:
             duration_ms = int(duration) * 1000 if duration is not None else None
         except (TypeError, ValueError):
