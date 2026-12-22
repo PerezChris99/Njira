@@ -53,6 +53,14 @@ def upgrade():
         "last_error = COALESCE(last_error, 'Legacy provider state requires reconciliation after state split.') "
         "WHERE status = 'sending' AND twilio_sid IS NOT NULL"
     )
+    # Older STOP handling could mark a row cancelled even after Twilio had
+    # assigned a SID. Reclassify those provider-known rows for reconciliation;
+    # preserve Twilio's distinct provider terminal state "canceled".
+    op.execute(
+        "UPDATE sms_log SET status = 'uncertain', "
+        "last_error = COALESCE(last_error, 'Legacy cancelled row has a provider SID and requires reconciliation.') "
+        "WHERE status = 'cancelled' AND twilio_sid IS NOT NULL"
+    )
     op.create_check_constraint(
         "ck_sms_log_status",
         "sms_log",
