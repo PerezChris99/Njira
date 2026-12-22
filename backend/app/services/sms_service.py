@@ -203,11 +203,28 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 data = response.json()
                 sid = data.get("sid")
                 provider_status = str(data.get("status") or "queued").lower()[:20]
-                if not sid or provider_status not in (set(_PROVIDER_STATUS_RANK) | _PROVIDER_FAILURE_TERMINAL):
+                if not sid:
                     await db.execute(
                         update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
                             status="uncertain",
-                            last_error="Twilio returned an incomplete or unrecognized success response; reconcile before retry.",
+                            last_error="Twilio returned no message SID; reconcile before retry.",
+                        )
+                    )
+                elif provider_status not in (set(_PROVIDER_STATUS_RANK) | _PROVIDER_FAILURE_TERMINAL):
+                    await db.execute(
+                        update(SmsLog).where(SmsLog.id == row.id).values(
+                            twilio_sid=case(
+                                (SmsLog.twilio_sid.is_(None), sid),
+                                else_=SmsLog.twilio_sid,
+                            ),
+                            status=case(
+                                (SmsLog.status == "sending", "uncertain"),
+                                else_=SmsLog.status,
+                            ),
+                            last_error=case(
+                                (SmsLog.status == "sending", "Twilio returned an unrecognized status; reconcile with the stored SID."),
+                                else_=SmsLog.last_error,
+                            ),
                         )
                     )
                 else:
