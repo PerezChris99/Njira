@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.alert import LoadAlert
 from app.models.load import Load
 from app.models.reservation import Reservation
+from app.models.sms_opt_out import SmsOptOut
 from app.schemas.load import LoadCreate
 from app.services.matching_service import currency_for_origin, normalize_place
+from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
 
 EAT = ZoneInfo("Africa/Kampala")
@@ -107,6 +109,12 @@ async def create_load(
         or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
     ))).scalars().all()
     for alert in alerts:
+        # Serialize alert outbox creation with STOP/START and re-check the active
+        # subscription after taking the recipient lock.
+        await lock_sms_phone(db, alert.phone)
+        await db.refresh(alert)
+        if not alert.active or await db.get(SmsOptOut, alert.phone):
+            continue
         await enqueue_sms(
             db, alert.phone,
             f"Njira load alert: {load.cargo}, {load.weight_tonnes} tonnes, {load.origin} to {load.destination}, "
