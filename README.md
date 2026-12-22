@@ -1,88 +1,153 @@
+<!--
+  Njira — hackathon project
+  Focus: voice-first return-load discovery for East African trucking.
+-->
+
+<div align="center">
+
 # Njira
-**The empty leg, filled.**
 
-Njira is a return-load voice agent for East African truck drivers. A driver who has delivered a load calls a phone number, says where the truck is, where it is going, its capacity and availability. Njira searches a real PostgreSQL load board, reads back an available match, reserves it only after explicit confirmation, and queues SMS details for the driver and shipper.
+### Turn the empty leg into the next opportunity.
 
-**No app. No smartphone. No typing. A phone call and an SMS.**
+**A voice-first return-load matching assistant for East African truck drivers.**
 
-## Product boundaries
-Njira is a focused voice-and-SMS workflow. It is not a GPS tracker, payments product, fleet-management suite, or mobile app. The load board is the source of truth: the agent must never invent a load, price, pickup time, or shipper contact.
+[![Hackathon Project](https://img.shields.io/badge/project-hackathon-2457A7?style=flat-square)](#the-hackathon-challenge)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/dashboard-React-149ECA?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
+[![License](https://img.shields.io/badge/license-MIT-57606a?style=flat-square)](LICENSE)
 
-## Architecture
+*No marketplace app to install. No forms to fill in. Just a phone call and an SMS.*
+
+</div>
+
+---
+
+## The hackathon challenge
+
+When a truck completes a delivery, its next journey does not have to be an empty one. But finding a suitable return load can depend on time-consuming calls, fragmented information and manual coordination. That makes it harder for drivers and operators to put available truck capacity to work.
+
+**The Njira hackathon project explores a simple question: can a driver find and secure a genuine return load through an ordinary phone call?**
+
+The goal is to build and demonstrate an end-to-end, phone-first workflow in which a driver describes the truck's route, capacity and availability in natural speech; receives a real, available load offer; confirms the booking; and gets the details by SMS. An operator manages the load board through a web dashboard.
+
+The intended outcome is better access to available freight and fewer avoidable empty return journeys. Fuel, emissions, revenue or utilization improvements are goals to measure in real operations—not impact figures claimed by this prototype.
+
+## What Njira does
+
+1. **The driver calls.** Njira answers through a Twilio-powered voice experience. A driver can use a basic phone; no smartphone app is required.
+2. **Njira understands the request.** It collects the driver's origin, destination, truck capacity and preferred pickup date through a guided conversation.
+3. **The system searches real listings.** It checks the PostgreSQL load board for open loads matching the route, capacity and pickup date.
+4. **The driver chooses.** Njira reads an available offer and asks for explicit confirmation. A booking is not made just because a possible match was found.
+5. **Both sides are notified.** After the reservation is committed, the system queues SMS details for the driver and shipper.
+6. **The operator stays informed.** A web dashboard provides visibility into loads, calls and SMS activity.
+
+If no suitable load is available, Njira can ask the driver for permission to register for a relevant SMS alert. It does not enrol the driver without an explicit opt-in.
+
+## What has been built
+
+| Capability | Current implementation |
+|---|---|
+| Voice-first driver experience | Twilio Voice and ConversationRelay, connected to a FastAPI WebSocket conversation handler |
+| Conversational field capture | Guided collection of origin, destination, capacity and pickup date; bounded Gemini extraction with deterministic fallback |
+| Load discovery | PostgreSQL-backed matching against open listings, with normalized routes and capacity/date constraints |
+| Booking integrity | Explicit driver confirmation, transactional reservation writes, database constraints and row locking |
+| Notifications | Transactional SMS outbox, background worker and Twilio delivery-status callbacks |
+| Driver consent | Explicit opt-in for load alerts, persistent STOP/START suppression and checks before message submission |
+| Operator workspace | Authenticated React dashboard for load management, call history, summary information and SMS outbox visibility |
+| Application foundations | Database migrations, Redis-backed call state, API validation, request protections and containerized services |
+
+### Initial market focus
+
+The prototype is configured around selected East African routes, with country currencies for:
+
+- **Uganda** — UGX
+- **Kenya** — KES
+- **Rwanda** — RWF
+- **Tanzania** — TZS
+
+Route matching uses a defined set of supported towns and aliases. It is not presented as a complete map of every road, town or freight corridor in the region.
+
+## How it works
+
+The load board—not the language model—is the source of truth. Gemini can help interpret what a driver says, but it cannot invent a load, change a listed price, create a pickup time or authorize a reservation. Every offer is retrieved from the database and validated against the matching rules.
+
 ```mermaid
 flowchart LR
- D[Driver phone] -->|PSTN| T[Twilio Voice]
- T -->|HTTPS webhook| A[FastAPI]
- A -->|ConversationRelay TwiML| T
- T <-->|WSS speech and text| W[FastAPI WebSocket]
- W --> R[(Redis session state)]
- W --> G[Gemini Flash extraction]
- W --> P[(PostgreSQL marketplace)]
- P --> O[Transactional SMS outbox]
- O --> M[Twilio Messaging]
- M --> D
- M --> S[Shipper phone]
- B[React dashboard] -->|JWT API| A
+    D[Driver phone] -->|PSTN call| T[Twilio Voice]
+    T --> C[ConversationRelay]
+    C <-->|Speech and text over WSS| API[FastAPI conversation service]
+
+    API --> G[Gemini field extraction]
+    API <--> R[(Redis call state)]
+    API <--> DB[(PostgreSQL load board)]
+
+    DB --> RES[Reservation transaction]
+    RES --> OUT[Transactional SMS outbox]
+    OUT --> WORKER[Background SMS worker]
+    WORKER --> MSG[Twilio Messaging]
+    MSG --> DRIVER[Driver]
+    MSG --> SHIPPER[Shipper]
+
+    DASH[React operator dashboard] <-->|Authenticated API| API
 ```
 
-Twilio ConversationRelay performs speech recognition, synthesis and turn management. FastAPI owns the state machine, validated matching, reservation transaction and SMS outbox. Gemini interpretation is bounded and validated; offers are always sourced from PostgreSQL.
+The architecture separates conversation handling from the business-critical operations: matching, reservation and notification. A successful reservation is recorded before its SMS messages are processed.
 
-## Stack
-Python 3.11 · FastAPI · SQLAlchemy 2 · Alembic · PostgreSQL 16 · Redis 7 · Twilio Voice/ConversationRelay/Messaging · Google Gen AI SDK · React 18 JSX · Vite · Tailwind · React Router · Zustand · Axios · Recharts · SlowAPI.
+## Technology
 
-## Branch policy
-| Branch | Purpose |
+| Layer | Technologies |
 |---|---|
-| `main` | Production; final merge only |
-| `perez` | Development; all implementation and review work |
+| Backend API | Python 3.11+, FastAPI, SQLAlchemy 2, Pydantic |
+| Data and session state | PostgreSQL 16, Alembic migrations, Redis 7 |
+| Voice and messaging | Twilio Voice, ConversationRelay and Messaging |
+| AI-assisted extraction | Google Gen AI SDK (Gemini), with deterministic fallback |
+| Operator dashboard | React 18, Vite, Tailwind CSS, Zustand, Axios, Recharts |
+| Runtime packaging | Docker Compose, Nginx |
 
-## Local development
-1. Install Docker Compose and copy `.env.example` to `.env`.
-2. Replace `POSTGRES_PASSWORD`, set `SEED_SHIPPER_PHONE` to a number you control, and generate a unique `JWT_SECRET_KEY`.
-3. Generate an `ADMIN_PASSWORD_HASH` with bcrypt. Keep Twilio/Gemini credentials empty for local-only work.
-4. For local fake webhook calls, set `TWILIO_VALIDATE_SIGNATURE=false` only while `APP_ENV=development`. Never disable signature validation in staging or production.
-5. Run `docker compose up --build`.
-6. Apply migrations: `docker compose exec backend alembic upgrade head`.
-7. Seed demo loads: `docker compose exec backend python -m scripts.seed_loads`.
-8. Open the dashboard at `http://localhost:5173`; API docs are at `http://localhost:8000/docs` in development.
+## Demo
 
-For local phone testing, expose the API through an HTTPS tunnel and set `PUBLIC_BASE_URL` to that exact HTTPS origin. Twilio requires HTTPS webhooks and WSS for ConversationRelay. Configure `CORS_ORIGINS` with the deployed dashboard origin before hosting. Set `API_ORIGIN` to the public API origin when building/running the frontend container so its Content Security Policy allows the API connection.
+The intended demonstration follows one complete journey:
 
-The SMS worker starts with Compose. Without Twilio credentials, outbox rows remain pending and no messages are sent. Rows marked `uncertain` need status reconciliation in Twilio before any manual retry.
+- A driver calls Njira after completing a delivery.
+- The driver provides a route, truck capacity and pickup date.
+- Njira finds and reads back a matching load from the operator's load board.
+- The driver confirms the offer.
+- The reservation is recorded and the driver and shipper are sent SMS notifications.
+- The operator dashboard shows the resulting activity.
 
-## Documentation
-Architecture, conversation design, matching, reservation safety, Twilio setup, deployment, hardening, load testing, demo script, decisions, problems and backlog are documented in [docs/](docs/).
+The [demo script](docs/demo-script.md) contains the suggested presentation sequence. A demonstration should use controlled phone numbers and test listings; it should not display credentials or real customer contact details.
 
-## Manual release checks
-GitHub Actions workflows are intentionally not configured in this repository. Run the following checks locally or on a controlled release machine; do not skip them before deployment.
+## Scope and current status
 
-Backend (from `backend/`):
-```powershell
-python -m pip install -e ".[dev]"
-python -m compileall -q app tests
-alembic upgrade head
-alembic check
-pytest -q
-```
+**Njira is a hackathon prototype with a substantial single-operator application foundation.** The core workflow is represented in the code, but source implementation alone is not proof of production operation. Live Twilio calls and SMS, external Gemini behavior, PostgreSQL concurrency, hosted deployment and load performance still require recorded staging verification.
 
-Use a dedicated test PostgreSQL database. Set `DATABASE_URL` to the local test database and `TEST_DATABASE_URL` to a separate, empty, migrated PostgreSQL database for `tests/test_postgres_concurrency.py`. The concurrency test is skipped when `TEST_DATABASE_URL` is not configured. Never point test commands at production data.
+The current build is intentionally focused. It is not a GPS tracking system, fleet-management suite, payments platform or driver mobile app. It currently supports one operator identity; shared multi-company tenancy, complete retention/deletion workflows and finalized legal/compliance materials are outside the present hackathon scope.
 
-Frontend (from `frontend/`):
-```powershell
-npm install --no-audit --no-fund
-npm run build
-```
+The project keeps an explicit distinction between what is implemented and what has been verified. It does not claim production certification, measured environmental impact or proven large-scale call capacity.
 
-Compose (repository root, after creating and editing `.env`):
-```powershell
-docker compose config --quiet
-docker compose build
-```
+## Repository guide
 
-Record the command, commit SHA, runtime versions, database dialect and full output for every release candidate. A successful compile or SQLite test run alone does not establish PostgreSQL concurrency safety or production readiness.
+| Path | Purpose |
+|---|---|
+| `backend/` | FastAPI application, domain services, database models, migrations and tests |
+| `frontend/` | React operator dashboard |
+| `docs/` | Architecture, conversation design, matching rules, safety, deployment and demo documentation |
+| `docker-compose.yml` | PostgreSQL, Redis, API, SMS worker and dashboard services |
+| `.env.example` | Configuration variable reference |
 
-## Security and release status
-No live Twilio call, SMS delivery, external Gemini request or 20-call load test is claimed by source code alone. Those require configured third-party credentials, an HTTPS/WSS deployment, controlled phone numbers and recorded staging evidence. Do not use real customer contacts in demo seed data.
+## Project documentation
+
+- [Architecture](docs/architecture.md) — service boundaries, data flow and failure model
+- [Conversation design](docs/conversation-design.md) — driver dialogue, slot capture and turn-taking
+- [Matching rules](docs/matching.md) — route, capacity, date and offer ordering
+- [Reservation safety](docs/reservation-safety.md) — booking consistency and duplicate protection
+- [Twilio setup](docs/twilio-setup.md) — voice, ConversationRelay, SMS and opt-out integration
+- [Deployment](docs/deployment.md) — deployment configuration and service requirements
+- [Hardening](docs/hardening.md) — security and reliability controls
+- [Load testing](docs/load-test.md) — staging load-test approach
+- [Commercial-readiness audit](docs/commercial-readiness-audit.md) — implemented scope, known gaps and verification requirements
 
 ## License
-MIT — see [LICENSE](LICENSE).
+
+Njira is released under the [MIT License](LICENSE).
