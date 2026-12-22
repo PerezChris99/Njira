@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, PackagePlus } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../services/api";
@@ -14,14 +14,32 @@ const initial = { origin:"", destination:"", cargo:"", weight_tonnes:"", pickup_
   pickup_time:"08:00", price:"", currency:"UGX", shipper_phone:"", shipper_name:"",
   notes:"", shipper_sms_consent:false };
 
+const IDEMPOTENCY_STORAGE_KEY = "njira_load_post_idempotency_key";
+
+function createIdempotencyKey() {
+  const key = crypto.randomUUID();
+  try { sessionStorage.setItem(IDEMPOTENCY_STORAGE_KEY, key); } catch { /* storage may be disabled */ }
+  return key;
+}
+
+function getInitialIdempotencyKey() {
+  try {
+    const existing = sessionStorage.getItem(IDEMPOTENCY_STORAGE_KEY);
+    if (existing) return existing;
+  } catch { /* storage may be disabled */ }
+  return createIdempotencyKey();
+}
+
 export default function PostLoadPage() {
   const [form, setForm] = useState(initial);
+  const idempotencyKey = useRef(getInitialIdempotencyKey());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
   const update = (event) => {
     const { name, value, type, checked } = event.target;
+    idempotencyKey.current = createIdempotencyKey();
     setForm((current) => ({
       ...current,
       [name]:type === "checkbox" ? checked : value,
@@ -45,7 +63,8 @@ export default function PostLoadPage() {
         price:Number(form.price), currency:form.currency, shipper_phone:form.shipper_phone.trim(),
         shipper_name:form.shipper_name.trim() || null, notes:form.notes.trim() || null,
         shipper_sms_consent:form.shipper_sms_consent,
-      });
+      }, { headers: { "Idempotency-Key": idempotencyKey.current } });
+      try { sessionStorage.removeItem(IDEMPOTENCY_STORAGE_KEY); } catch { /* storage may be disabled */ }
       navigate("/loads", { replace:true });
     } catch (err) {
       setError(err.response?.data?.detail || err.message || "The load could not be saved.");
