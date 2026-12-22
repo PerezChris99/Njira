@@ -3,12 +3,15 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 import pytest
 from app.models.load import Load
+from app.services import sms_service
 from app.services.reservation_service import reserve_load
 
 EAT = ZoneInfo("Africa/Kampala")
 
 @pytest.mark.asyncio
-async def test_load_can_only_be_reserved_once_and_replay_is_idempotent(db_session):
+async def test_load_can_only_be_reserved_once_and_replay_is_idempotent(db_session, monkeypatch):
+    monkeypatch.setattr(sms_service.settings, "twilio_account_sid", "")
+    monkeypatch.setattr(sms_service.settings, "twilio_auth_token", "")
     pickup = (datetime.now(EAT) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
     load = Load(origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
                 cargo="maize", weight_tonnes=Decimal("10"), pickup_date=pickup, price=Decimal("45000"),

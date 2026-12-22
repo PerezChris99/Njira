@@ -2,7 +2,7 @@ import { PhoneCall } from "lucide-react";
 import StatusBadge from "./StatusBadge";
 
 function maskPhone(value = "") {
-  if (value.length < 5) return "Private caller";
+  if (!value || value === "unknown" || value.length < 5) return "Private caller";
   return `•••• ${value.slice(-4)}`;
 }
 
