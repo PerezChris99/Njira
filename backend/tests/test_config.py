@@ -7,12 +7,12 @@ from app.config import Settings
 def production_values():
     return {
         "app_env": "production",
-        "public_base_url": "https://api.example.com",
-        "cors_origins": "https://dashboard.example.com",
-        "database_url": "postgresql+asyncpg://njira:strong-random-db-password@postgres:5432/njira",
+        "public_base_url": "https://api.njira.io",
+        "cors_origins": "https://dashboard.njira.io",
+        "database_url": "postgresql+asyncpg://njira:R4nd0m-DB-S3cret-Q8vzX1!m@postgres:5432/njira",
         "redis_url": "rediss://redis.example.com:6379/0",
         "jwt_secret_key": "production-secret-" + ("x" * 48),
-        "admin_email": "ops@example.com",
+        "admin_email": "ops@njira.io",
         "admin_password_hash": "$2b$12$" + ("a" * 53),
         "twilio_account_sid": "AC" + ("a" * 32),
         "twilio_auth_token": "t" * 32,
@@ -26,7 +26,7 @@ def test_valid_production_configuration_passes_startup_validation():
 
     assert settings.app_env == "production"
     assert settings.twilio_validate_signature is True
-    assert settings.cors_origin_list == ["https://dashboard.example.com"]
+    assert settings.cors_origin_list == ["https://dashboard.njira.io"]
 
 
 @pytest.mark.parametrize(
@@ -36,8 +36,10 @@ def test_valid_production_configuration_passes_startup_validation():
         ({"twilio_auth_token": ""}, "Twilio Account SID and Auth Token"),
         ({"twilio_validate_signature": False}, "signature validation"),
         ({"cors_origins": "http://localhost:5173"}, "HTTPS dashboard origins"),
-        ({"database_url": "postgresql+asyncpg://njira:njira@postgres:5432/njira"}, "placeholder PostgreSQL"),
-        ({"public_base_url": "http://api.example.com"}, "PUBLIC_BASE_URL must be HTTPS"),
+        ({"database_url": "postgresql+asyncpg://njira:replace-me@postgres:5432/njira"}, "strong, non-placeholder database password"),
+        ({"public_base_url": "http://api.njira.io"}, "PUBLIC_BASE_URL must be HTTPS"),
+        ({"public_base_url": "https://your-public-domain.example"}, "public HTTPS origin"),
+
         ({"admin_password_hash": ""}, "ADMIN_PASSWORD_HASH"),
     ],
 )
