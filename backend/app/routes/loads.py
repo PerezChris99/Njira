@@ -11,6 +11,7 @@ from app.models.reservation import Reservation
 from app.schemas.load import LoadCreate, LoadPage, LoadRead
 from app.services.load_service import cancel_load as cancel_load_record
 from app.services.load_service import create_load, expire_open_loads, list_loads
+from app.time_utils import as_utc
 
 router = APIRouter(prefix="/api/loads", tags=["loads"], dependencies=[Depends(require_admin)])
 
@@ -73,7 +74,7 @@ async def confirm_load(load_id: str, db: AsyncSession = Depends(get_db)):
         if load.status == "confirmed" and reservation.status == "confirmed":
             pass  # Idempotent operator replay.
         elif load.status == "reserved" and reservation.status == "reserved":
-            if load.pickup_date <= datetime.now(timezone.utc):
+            if as_utc(load.pickup_date) <= datetime.now(timezone.utc):
                 raise HTTPException(status_code=409, detail="Pickup time has passed; this reservation cannot be confirmed")
             load.status = "confirmed"
             reservation.status = "confirmed"
