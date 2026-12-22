@@ -40,10 +40,23 @@ def upgrade():
     op.create_check_constraint(
         "ck_reservations_status", "reservations", "status IN ('reserved','confirmed','cancelled')"
     )
+    # Pre-existing "sending" rows used to represent the worker's local claim as
+    # well as Twilio's provider state. Their exact provider outcome is ambiguous;
+    # retain them for operator reconciliation rather than retrying after upgrade.
+    op.execute(
+        "UPDATE sms_log SET status = 'uncertain', "
+        "last_error = COALESCE(last_error, 'Legacy in-flight row requires provider reconciliation.') "
+        "WHERE status = 'sending' AND twilio_sid IS NULL"
+    )
+    op.execute(
+        "UPDATE sms_log SET status = 'uncertain', "
+        "last_error = COALESCE(last_error, 'Legacy provider state requires reconciliation after state split.') "
+        "WHERE status = 'sending' AND twilio_sid IS NOT NULL"
+    )
     op.create_check_constraint(
         "ck_sms_log_status",
         "sms_log",
-        "status IN ('pending','sending','scheduled','accepted','queued','sent','delivered',"
+        "status IN ('pending','submitting','sending','scheduled','accepted','queued','sent','delivered',"
         "'read','failed','undelivered','uncertain','cancelled','canceled')",
     )
 
