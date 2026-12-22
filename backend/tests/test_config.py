@@ -15,7 +15,7 @@ def production_values():
         "admin_email": "ops@njira.io",
         "admin_password_hash": "$2b$12$" + ("a" * 53),
         "twilio_account_sid": "AC" + ("a" * 32),
-        "twilio_auth_token": "tW1l10-Auth-2A8!Q9#LmP4zX7?",
+        "twilio_auth_token": "tW1l10-Auth-2A8!Q9#LmP4zX7?R5cDw8",
         "twilio_phone_number": "+256700000001",
         "twilio_validate_signature": True,
     }
