@@ -69,7 +69,7 @@ async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
             .where(
                 SmsLog.to_phone == normalized_phone,
                 or_(
-                    SmsLog.status == "pending",
+                    and_(SmsLog.status == "pending", SmsLog.twilio_sid.is_(None)),
                     and_(SmsLog.status == "failed", SmsLog.twilio_sid.is_(None)),
                 ),
             )
