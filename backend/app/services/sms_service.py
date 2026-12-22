@@ -47,9 +47,11 @@ def should_apply_provider_status(current_status: str, incoming_status: str) -> b
     incoming_rank = _PROVIDER_STATUS_RANK.get(incoming, -1)
     return incoming_rank >= current_rank
 
+
 def retry_delay_seconds(attempts: int) -> int:
     """Bounded exponential delay after an explicit provider rejection."""
     return min(300, 15 * (2 ** max(0, attempts - 1)))
+
 
 async def enqueue_sms(db: AsyncSession, to_phone: str, body: str, idempotency_key: str) -> SmsLog:
     opted_out = await db.get(SmsOptOut, to_phone)
@@ -86,6 +88,7 @@ async def enqueue_sms(db: AsyncSession, to_phone: str, body: str, idempotency_ke
     db.add(row)
     await db.flush()
     return row
+
 
 async def _row_ready_for_submission(db: AsyncSession, row_id: str, phone: str) -> bool:
     """Re-check row state and SMS consent after the batch claim has committed."""
@@ -144,6 +147,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
         due_before = now - timedelta(seconds=retry_delay_seconds(attempt))
         retry_conditions.append(and_(
             SmsLog.status == "failed",
+            SmsLog.twilio_sid.is_(None),
             SmsLog.attempts == attempt,
             SmsLog.last_attempt_at <= due_before,
         ))
@@ -151,7 +155,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
         select(SmsLog).where(
             or_(*retry_conditions),
             SmsLog.attempts < MAX_ATTEMPTS,
-        ).order_by(SmsLog.created_at).limit(limit).with_for_update(skip_locked=True)
+        ).order_by(SmsLog.created_at, SmsLog.id).limit(limit).with_for_update(skip_locked=True)
     )).scalars().all()
     if not rows:
         return 0
@@ -194,22 +198,33 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 data = response.json()
                 sid = data.get("sid")
                 provider_status = str(data.get("status") or "queued").lower()[:20]
-                # The UPDATE is conditional. A fast provider callback may have already
-                # recorded 'delivered' or 'undelivered'; never regress that state.
-                await db.execute(
-                    update(SmsLog).where(SmsLog.id == row.id).values(
-                        twilio_sid=sid,
-                        status=case(
-                            (SmsLog.status == "sending", provider_status),
-                            else_=SmsLog.status,
-                        ),
-                        last_error=case(
-                            (SmsLog.status == "sending", None),
-                            else_=SmsLog.last_error,
-                        ),
+                if not sid or provider_status not in (_PROVIDER_STATUS_RANK | _PROVIDER_FAILURE_TERMINAL):
+                    await db.execute(
+                        update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
+                            status="uncertain",
+                            last_error="Twilio returned an incomplete or unrecognized success response; reconcile before retry.",
+                        )
                     )
-                )
-                accepted += 1
+                else:
+                    # A fast callback may have already recorded a later provider state.
+                    # Never regress it, and never overwrite an existing provider SID.
+                    await db.execute(
+                        update(SmsLog).where(SmsLog.id == row.id).values(
+                            twilio_sid=case(
+                                (SmsLog.twilio_sid.is_(None), sid),
+                                else_=SmsLog.twilio_sid,
+                            ),
+                            status=case(
+                                (SmsLog.status == "sending", provider_status),
+                                else_=SmsLog.status,
+                            ),
+                            last_error=case(
+                                (SmsLog.status == "sending", None),
+                                else_=SmsLog.last_error,
+                            ),
+                        )
+                    )
+                    accepted += 1
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 # A 429 is an explicit rate-limit rejection and is safe to retry.
@@ -232,15 +247,12 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 )
                 logger.warning("Twilio returned HTTP %s for outbox message %s (%s)", status_code, row.id, next_status)
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-                # Connection could not be established, so Twilio did not receive a request.
                 await db.execute(
                     update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
                         status="failed", last_error=f"Connection failure: {str(exc)[:300]}",
                     )
                 )
             except (httpx.HTTPError, ValueError) as exc:
-                # Read timeout, malformed response or connection reset can occur after
-                # provider acceptance; automatic retries could duplicate the SMS.
                 await db.execute(
                     update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
                         status="uncertain",
