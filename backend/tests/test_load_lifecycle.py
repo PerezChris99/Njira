@@ -190,16 +190,15 @@ async def test_operator_cannot_confirm_open_or_expired_reservation(db_session):
         shipper_sms_consent=True, status="reserved",
     )
     db_session.add(expired)
+    # Flush the load first so the reservation is constructed with its real FK.
+    await db_session.flush()
     expired_reservation = Reservation(
-        load_id="",
+        load_id=expired.id,
         call_sid="CA-expired-confirm",
         driver_phone="+256700000002",
         reserved_at=datetime.now(timezone.utc),
         status="reserved",
     )
-    # Reservation must reference the exact load row created above.
-    await db_session.flush()
-    expired_reservation.load_id = expired.id
     db_session.add(expired_reservation)
     await db_session.commit()
 
