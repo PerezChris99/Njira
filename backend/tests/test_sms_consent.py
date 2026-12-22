@@ -11,7 +11,12 @@ from app.services.sms_service import _row_ready_for_submission, enqueue_sms
 @pytest.mark.asyncio
 async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     phone = "+256700000010"
+    provider_pending = SmsLog(
+        to_phone=phone, body="provider-pending", idempotency_key="reservation:provider-pending",
+        status="pending", twilio_sid="SM" + ("3" * 32),
+    )
     db_session.add_all([
+        provider_pending,
         LoadAlert(
             phone=phone, origin_key="gulu", destination_key="kampala",
             max_weight_tonnes=12, active=True,
@@ -110,3 +115,6 @@ async def test_stop_does_not_relabel_provider_known_failed_message(db_session):
     await db_session.refresh(row)
     assert row.status == "failed"
     assert row.twilio_sid == "SM" + ("1" * 32)
+    await db_session.refresh(provider_pending)
+    assert provider_pending.status == "pending"
+    assert provider_pending.twilio_sid == "SM" + ("3" * 32)
