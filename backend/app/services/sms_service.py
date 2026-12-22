@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -262,7 +263,11 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 )
                 response.raise_for_status()
                 data = response.json()
+                if not isinstance(data, dict):
+                    raise ValueError("Twilio returned a non-object message response.")
                 sid = data.get("sid")
+                if not isinstance(sid, str) or not re.fullmatch(r"SM[a-fA-F0-9]{32}", sid):
+                    sid = None
                 provider_status = str(data.get("status") or "queued").lower()[:20]
                 if not sid:
                     await db.execute(
