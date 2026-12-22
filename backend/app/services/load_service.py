@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,22 @@ from app.services.matching_service import currency_for_origin, normalize_place
 from app.services.sms_service import enqueue_sms
 
 EAT = ZoneInfo("Africa/Kampala")
+
+
+async def expire_open_loads(db: AsyncSession) -> int:
+    """Move unreserved listings past pickup into a terminal expired state."""
+    result = await db.execute(
+        update(Load)
+        .where(
+            Load.status == "open",
+            Load.pickup_date <= datetime.now(timezone.utc),
+        )
+        .values(status="expired")
+    )
+    expired = max(result.rowcount or 0, 0)
+    if expired:
+        await db.commit()
+    return expired
 
 
 def _payload_fingerprint(payload: LoadCreate) -> str:
@@ -153,6 +169,7 @@ async def cancel_load(db: AsyncSession, load_id: str) -> Load:
 
 
 async def list_loads(db: AsyncSession, limit: int = 25, offset: int = 0, status: str | None = None):
+    await expire_open_loads(db)
     statement, count_statement = select(Load), select(func.count()).select_from(Load)
     if status:
         statement = statement.where(Load.status == status)
