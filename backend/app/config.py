@@ -64,12 +64,28 @@ class Settings(BaseSettings):
             raise ValueError("TWILIO_PHONE_NUMBER must be an E.164 number")
         return normalized
 
+    @field_validator("twilio_account_sid")
+    @classmethod
+    def validate_account_sid(cls, value: str) -> str:
+        normalized = value.strip()
+        if normalized and not re.fullmatch(r"AC[a-fA-F0-9]{32}", normalized):
+            raise ValueError("TWILIO_ACCOUNT_SID must be a Twilio Account SID")
+        return normalized
+
+    @field_validator("twilio_messaging_service_sid")
+    @classmethod
+    def validate_messaging_service_sid(cls, value: str) -> str:
+        normalized = value.strip()
+        if normalized and not re.fullmatch(r"MG[a-fA-F0-9]{32}", normalized):
+            raise ValueError("TWILIO_MESSAGING_SERVICE_SID must be a Twilio Messaging Service SID")
+        return normalized
+
     @model_validator(mode="after")
     def enforce_production_secrets(self):
         if self.app_env in {"staging", "production"}:
             if len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("development-only"):
                 raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
-            if not self.admin_password_hash.startswith(("$2a$", "$2b$", "$2y$")) or len(self.admin_password_hash) != 60:
+            if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", self.admin_password_hash):
                 raise ValueError("ADMIN_PASSWORD_HASH must be a valid bcrypt hash")
             if self.admin_email == "admin@example.com":
                 raise ValueError("Replace the placeholder ADMIN_EMAIL before deployment")
@@ -82,12 +98,14 @@ class Settings(BaseSettings):
                 raise ValueError("Set a non-placeholder PostgreSQL DATABASE_URL")
             if urlsplit(self.redis_url).scheme not in {"redis", "rediss"}:
                 raise ValueError("REDIS_URL must use redis:// or rediss://")
-            if not self.twilio_account_sid or not self.twilio_auth_token:
-                raise ValueError("Twilio Account SID and Auth Token are required outside development")
+            if not self.twilio_account_sid or not self.twilio_auth_token or len(self.twilio_auth_token) < 32:
+                raise ValueError("A valid Twilio Account SID and Auth Token are required outside development")
             if not self.twilio_phone_number and not self.twilio_messaging_service_sid:
                 raise ValueError("Configure a Twilio number or Messaging Service SID")
             if not self.twilio_validate_signature:
                 raise ValueError("Twilio signature validation must remain enabled outside development")
+            if self.twilio_status_callback_url and not self.twilio_status_callback_url.startswith("https://"):
+                raise ValueError("TWILIO_STATUS_CALLBACK_URL must use HTTPS")
             origins = self.cors_origin_list
             if not origins or "*" in origins:
                 raise ValueError("CORS_ORIGINS must list explicit dashboard origins")
