@@ -17,7 +17,7 @@ from app.models.sms_opt_out import SmsOptOut
 from app.schemas.session import SessionState
 from app.services.call_log_service import update_call
 from app.services.matching_service import PLACE_ALIASES, find_best_load, normalize_place
-from app.services.reservation_service import reserve_load
+from app.services.reservation_service import ReservationSmsConsentError, reserve_load
 from app.services.sms_consent_service import lock_sms_phone
 
 logger = logging.getLogger(__name__)
@@ -232,7 +232,6 @@ def _missing_question(state: SessionState) -> str:
 async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
     if not _valid_e164(state.caller_phone):
         return False
-    await lock_sms_phone(db, state.caller_phone)
     if await db.get(SmsOptOut, state.caller_phone):
         return False
 
@@ -278,7 +277,16 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
         if _affirmative(text):
             if not _valid_e164(state.caller_phone):
                 return "I cannot complete the booking because this call does not provide a mobile number for the confirmation text. Please call again with caller ID enabled."
-            reservation = await reserve_load(db, state.selected_load_id, state.call_sid, state.caller_phone)
+            try:
+                reservation = await reserve_load(
+                    db, state.selected_load_id, state.call_sid, state.caller_phone
+                )
+            except ReservationSmsConsentError:
+                return (
+                    "I cannot reserve this load because the driver or shipper number is opted out of SMS. "
+                    "The recipient must reply START before the booking can proceed. "
+                    "You can then confirm again or call back."
+                )
             if reservation:
                 state.confirmed = True
                 await _safe_update_call(
