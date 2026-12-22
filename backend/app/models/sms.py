@@ -11,7 +11,7 @@ class SmsLog(IdMixin, CreatedAtMixin, Base):
     __table_args__ = (
         Index("ix_sms_log_to_phone_created", "to_phone", "created_at"),
         CheckConstraint(
-            "status IN ('pending','sending','scheduled','accepted','queued','sent','delivered',"
+            "status IN ('pending','submitting','sending','scheduled','accepted','queued','sent','delivered',"
             "'read','failed','undelivered','uncertain','cancelled','canceled')",
             name="ck_sms_log_status",
         ),
