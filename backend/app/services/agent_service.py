@@ -5,9 +5,11 @@ import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
+
 from google import genai
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.config import get_settings
 from app.models.alert import LoadAlert
 from app.models.sms import SmsLog
@@ -16,6 +18,7 @@ from app.schemas.session import SessionState
 from app.services.call_log_service import update_call
 from app.services.matching_service import PLACE_ALIASES, find_best_load, normalize_place
 from app.services.reservation_service import reserve_load
+from app.services.sms_consent_service import lock_sms_phone
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -28,8 +31,10 @@ _WORD_NUMBERS = {
 }
 _PLACES = sorted(PLACE_ALIASES, key=len, reverse=True)
 
+
 def _valid_e164(phone: str) -> bool:
     return bool(re.fullmatch(r"\+[1-9]\d{7,14}", phone or ""))
+
 
 def _deterministic_extract(text: str) -> dict:
     raw = text.lower()
@@ -82,6 +87,7 @@ def _deterministic_extract(text: str) -> dict:
             found["pickup_date"] = iso.group(1)
     return found
 
+
 async def extract_slots(text: str) -> dict:
     extracted = _deterministic_extract(text)
     if not settings.gemini_api_key:
@@ -93,8 +99,6 @@ async def extract_slots(text: str) -> dict:
     )
     client = None
     try:
-        # Client setup belongs inside the fallback boundary: local SDK errors or
-        # invalid credentials must not interrupt deterministic extraction.
         client = genai.Client(api_key=settings.gemini_api_key)
         response = await asyncio.wait_for(
             client.aio.models.generate_content(
@@ -126,13 +130,16 @@ async def extract_slots(text: str) -> dict:
                 pass
     return extracted
 
+
 def _affirmative(text: str) -> bool:
     if re.search(r"\b(no|not|don't|dont|do not|never|can't|cannot)\b", text.lower()):
         return False
     return bool(re.search(r"\b(yes|yeah|correct|book it|book|confirm|take it|reserve it)\b", text.lower()))
 
+
 def _negative(text: str) -> bool:
     return bool(re.search(r"\b(no|no thanks|decline|not this|don't|dont|do not|another|next one)\b", text.lower()))
+
 
 def _parse_standalone_capacity(text: str) -> float | None:
     raw = re.sub(r"[.!?,]", "", text.casefold()).strip()
@@ -221,20 +228,36 @@ def _missing_question(state: SessionState) -> str:
         return "When can you pick up? Today, tomorrow, or another date?"
     return ""
 
+
 async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
     if not _valid_e164(state.caller_phone):
         return False
+    await lock_sms_phone(db, state.caller_phone)
+    if await db.get(SmsOptOut, state.caller_phone):
+        return False
+
     now = datetime.now(EAT)
-    existing = (await db.execute(select(LoadAlert).where(
+    identity = (
         LoadAlert.phone == state.caller_phone,
         LoadAlert.origin_key == normalize_place(state.origin or ""),
         LoadAlert.destination_key == normalize_place(state.destination or ""),
         LoadAlert.max_weight_tonnes == Decimal(str(state.capacity_tonnes)),
         LoadAlert.pickup_date == state.pickup_date.date(),
-        LoadAlert.active.is_(True),
-        (LoadAlert.expires_at.is_(None)) | (LoadAlert.expires_at > now),
-    ))).scalar_one_or_none()
+    )
+    existing = (await db.execute(
+        select(LoadAlert).where(*identity, LoadAlert.active.is_(True))
+        .order_by(LoadAlert.created_at.asc()).limit(1)
+    )).scalar_one_or_none()
     if existing is None:
+        existing = (await db.execute(
+            select(LoadAlert).where(*identity, LoadAlert.active.is_(False))
+            .order_by(LoadAlert.created_at.asc()).limit(1)
+        )).scalar_one_or_none()
+
+    if existing is not None:
+        existing.active = True
+        existing.expires_at = state.pickup_date + timedelta(days=1)
+    else:
         db.add(LoadAlert(
             phone=state.caller_phone,
             origin_key=normalize_place(state.origin or ""),
@@ -243,10 +266,11 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
             pickup_date=state.pickup_date.date(),
             expires_at=state.pickup_date + timedelta(days=1),
         ))
-        await db.commit()
+    await db.commit()
     state.alert_registered = True
     state.alert_opt_in_pending = False
     return True
+
 
 async def process_utterance(db: AsyncSession, state: SessionState, text: str) -> str:
     # Do not retain raw caller utterances in Redis or database-backed call sessions.
@@ -296,6 +320,7 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
 
     if state.alert_opt_in_pending:
         if _affirmative(text):
+            await lock_sms_phone(db, state.caller_phone)
             if await db.get(SmsOptOut, state.caller_phone):
                 state.alert_opt_in_pending = False
                 return (
@@ -337,7 +362,11 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
     question = _missing_question(state)
     if question:
         return question
+    if normalize_place(state.origin or "") == normalize_place(state.destination or ""):
+        state.destination = None
+        return "Your starting town and destination cannot be the same. Where are you heading?"
     return await _find_and_offer(db, state)
+
 
 async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = "") -> str:
     load = await find_best_load(
