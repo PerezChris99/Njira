@@ -59,21 +59,30 @@ async def confirm_load(load_id: str, db: AsyncSession = Depends(get_db)):
         )).scalar_one_or_none()
         if load is None:
             raise HTTPException(status_code=404, detail="Load not found")
-        if load.status == "confirmed":
-            pass
-        elif load.status != "reserved":
+        if load.status not in {"reserved", "confirmed"}:
             raise HTTPException(status_code=409, detail="Only reserved loads can be confirmed")
-        else:
-            reservation = (await db.execute(
-                select(Reservation).where(Reservation.load_id == load_id).with_for_update()
-            )).scalar_one_or_none()
-            if reservation is None:
-                raise HTTPException(status_code=409, detail="Reservation record is missing")
-            if reservation.status == "cancelled":
-                raise HTTPException(status_code=409, detail="The reservation has already been cancelled")
+
+        reservation = (await db.execute(
+            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+        )).scalar_one_or_none()
+        if reservation is None:
+            raise HTTPException(status_code=409, detail="Reservation record is missing")
+        if reservation.status not in {"reserved", "confirmed"}:
+            raise HTTPException(status_code=409, detail="The reservation is not confirmable")
+
+        if load.status == "confirmed" and reservation.status == "confirmed":
+            pass  # Idempotent operator replay.
+        elif load.status == "reserved" and reservation.status == "reserved":
+            if load.pickup_date <= datetime.now(timezone.utc):
+                raise HTTPException(status_code=409, detail="Pickup time has passed; this reservation cannot be confirmed")
             load.status = "confirmed"
             reservation.status = "confirmed"
             reservation.confirmed_at = datetime.now(timezone.utc)
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail="Load and reservation states are inconsistent; investigate before confirming.",
+            )
     await db.refresh(load)
     return load
 
