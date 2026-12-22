@@ -205,7 +205,10 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     if stale_rows:
         await db.commit()
 
-    retry_conditions = [SmsLog.status == "pending"]
+    # Any row already carrying a provider SID represents a submission that Twilio
+    # knows about. It must never be submitted again, even if a stale/reconciled
+    # provider status is "pending".
+    retry_conditions = [and_(SmsLog.status == "pending", SmsLog.twilio_sid.is_(None))]
     for attempt in range(1, MAX_ATTEMPTS):
         due_before = now - timedelta(seconds=retry_delay_seconds(attempt))
         retry_conditions.append(and_(
