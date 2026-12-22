@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms_opt_out import SmsOptOut
+from app.time_utils import as_utc
 from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
 
@@ -60,7 +61,7 @@ async def reserve_load(
         if (
             load.status != "open"
             or not load.shipper_sms_consent
-            or load.pickup_date <= datetime.now(timezone.utc)
+            or as_utc(load.pickup_date) <= datetime.now(timezone.utc)
         ):
             return None
 
