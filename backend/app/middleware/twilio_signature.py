@@ -5,14 +5,17 @@ from app.config import get_settings
 settings = get_settings()
 
 def _external_url(request: Request) -> str:
-    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
-    host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
-    return f"{scheme}://{host}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
+    # PUBLIC_BASE_URL is the canonical externally visible URL. Do not trust arbitrary
+    # X-Forwarded-Host / X-Forwarded-Proto values when constructing a signature target.
+    base = settings.public_base_url.rstrip("/")
+    path = request.url.path
+    query = f"?{request.url.query}" if request.url.query else ""
+    return f"{base}{path}{query}"
 
 def validate_webhook(request: Request, form: dict, signature: str | None) -> None:
     if not settings.twilio_validate_signature and settings.is_development:
         return
-    if not settings.twilio_auth_token or not signature:
+    if not settings.public_base_url.startswith("https://") or not settings.twilio_auth_token or not signature:
         raise HTTPException(status_code=403, detail="Invalid Twilio signature")
     if not RequestValidator(settings.twilio_auth_token).validate(_external_url(request), form, signature):
         raise HTTPException(status_code=403, detail="Invalid Twilio signature")
@@ -23,7 +26,7 @@ def validate_websocket(websocket: WebSocket) -> bool:
     signature = websocket.headers.get("x-twilio-signature")
     if not settings.twilio_auth_token or not signature or not settings.public_base_url.startswith("https://"):
         return False
-    # ConversationRelay signs the exact WSS URL supplied in the TwiML, not an HTTPS translation.
+    # Twilio signs the exact WSS URL provided in TwiML.
     url = settings.public_base_url.rstrip("/").replace("https://", "wss://", 1) + websocket.url.path
     if websocket.url.query:
         url += "?" + websocket.url.query
