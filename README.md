@@ -53,8 +53,33 @@ The SMS worker starts with Compose. Without Twilio credentials, outbox rows rema
 ## Documentation
 Architecture, conversation design, matching, reservation safety, Twilio setup, deployment, hardening, load testing, demo script, decisions, problems and backlog are documented in [docs/](docs/).
 
-## Automated checks
-The `Quality` GitHub Actions workflow runs backend tests against PostgreSQL (including the two-session reservation test), applies and checks Alembic migrations, builds the React frontend, compiles Python modules and validates Docker Compose configuration on pushes to `perez` and pull requests to `main`.
+## Manual release checks
+GitHub Actions workflows are intentionally not configured in this repository. Run the following checks locally or on a controlled release machine; do not skip them before deployment.
+
+Backend (from `backend/`):
+```powershell
+python -m pip install -e ".[dev]"
+python -m compileall -q app tests
+alembic upgrade head
+alembic check
+pytest -q
+```
+
+Use a dedicated test PostgreSQL database. Set `DATABASE_URL` to the local test database and `TEST_DATABASE_URL` to a separate, empty, migrated PostgreSQL database for `tests/test_postgres_concurrency.py`. The concurrency test is skipped when `TEST_DATABASE_URL` is not configured. Never point test commands at production data.
+
+Frontend (from `frontend/`):
+```powershell
+npm install --no-audit --no-fund
+npm run build
+```
+
+Compose (repository root, after creating and editing `.env`):
+```powershell
+docker compose config --quiet
+docker compose build
+```
+
+Record the command, commit SHA, runtime versions, database dialect and full output for every release candidate. A successful compile or SQLite test run alone does not establish PostgreSQL concurrency safety or production readiness.
 
 ## Security and release status
 No live Twilio call, SMS delivery, external Gemini request or 20-call load test is claimed by source code alone. Those require configured third-party credentials, an HTTPS/WSS deployment, controlled phone numbers and recorded staging evidence. Do not use real customer contacts in demo seed data.
