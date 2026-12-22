@@ -26,7 +26,7 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
         ),
         SmsLog(
             to_phone=phone, body="in-flight", idempotency_key="reservation:in-flight",
-            status="sending",
+            status="submitting",
         ),
     ])
     await db_session.commit()
