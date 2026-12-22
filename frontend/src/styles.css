@@ -21,6 +21,7 @@ a { color:inherit; text-decoration:none; }
 .status-open,.status-matched,.status-completed,.status-delivered,.status-read { background:#ECFDF5; color:#047857; }
 .status-reserved,.status-in_progress,.status-pending,.status-sending,.status-queued,.status-accepted { background:#FFF7DB; color:#8A5A00; }
 .status-confirmed,.status-sent { background:#E7F7FE; color:#075985; }
+.status-expired { background:#F3F4F6; color:#4B5563; }
 .status-cancelled,.status-error,.status-no_match,.status-failed,.status-undelivered,.status-uncertain { background:#FEE2E2; color:#B91C1C; }
 .hero-shade { background:linear-gradient(90deg,rgba(12,24,36,.88),rgba(12,24,36,.48)),linear-gradient(0deg,rgba(12,24,36,.34),transparent); }
 .legal-copy h2 { font-family:"Manrope",sans-serif; font-size:1.05rem; font-weight:800; margin:1.6rem 0 .25rem; }
