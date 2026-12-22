@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def enforce_production_secrets(self):
         if self.app_env in {"staging", "production"}:
+            if self.debug:
+                raise ValueError("DEBUG must be false outside development")
             if len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("development-only"):
                 raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
             if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", self.admin_password_hash):
@@ -92,7 +94,14 @@ class Settings(BaseSettings):
             if not self.public_base_url.startswith("https://"):
                 raise ValueError("PUBLIC_BASE_URL must be HTTPS outside development")
             public_url = urlsplit(self.public_base_url)
-            if not public_url.hostname or public_url.path not in {"", "/"} or public_url.query or public_url.fragment:
+            if (
+                not public_url.hostname
+                or public_url.username
+                or public_url.password
+                or public_url.path not in {"", "/"}
+                or public_url.query
+                or public_url.fragment
+            ):
                 raise ValueError("PUBLIC_BASE_URL must be the public HTTPS origin, without a path or query")
             if not self.database_url.startswith("postgresql+asyncpg://") or "njira:njira@" in self.database_url:
                 raise ValueError("Set a non-placeholder PostgreSQL DATABASE_URL")
@@ -111,7 +120,16 @@ class Settings(BaseSettings):
                 raise ValueError("CORS_ORIGINS must list explicit dashboard origins")
             for origin in origins:
                 parsed = urlsplit(origin)
-                if parsed.scheme != "https" or not parsed.hostname or parsed.hostname in {"localhost", "127.0.0.1"}:
+                if (
+                    parsed.scheme != "https"
+                    or not parsed.hostname
+                    or parsed.hostname in {"localhost", "127.0.0.1"}
+                    or parsed.username
+                    or parsed.password
+                    or parsed.path not in {"", "/"}
+                    or parsed.query
+                    or parsed.fragment
+                ):
                     raise ValueError("Production CORS origins must be explicit HTTPS dashboard origins")
         return self
 
