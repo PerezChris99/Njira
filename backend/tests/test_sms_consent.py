@@ -53,6 +53,9 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     assert statuses["reservation:one"] == "cancelled"
     assert statuses["reservation:in-flight"] == "uncertain"
     assert statuses["reservation:provider-sending"] == "sending"
+    await db_session.refresh(provider_pending)
+    assert provider_pending.status == "pending"
+    assert provider_pending.twilio_sid == "SM" + ("3" * 32)
     # START clears global suppression but must not revive a pre-STOP claimed row.
     assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
     await db_session.commit()
@@ -115,6 +118,3 @@ async def test_stop_does_not_relabel_provider_known_failed_message(db_session):
     await db_session.refresh(row)
     assert row.status == "failed"
     assert row.twilio_sid == "SM" + ("1" * 32)
-    await db_session.refresh(provider_pending)
-    assert provider_pending.status == "pending"
-    assert provider_pending.twilio_sid == "SM" + ("3" * 32)
