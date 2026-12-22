@@ -29,6 +29,17 @@ export default function DashboardPage() {
       .catch(() => setSummaryError("Summary is currently unavailable."));
   }, []);
 
+  const refreshDashboard = async () => {
+    await refreshLoads();
+    try {
+      const { data } = await api.get("/api/dashboard/summary");
+      setSummary(data);
+      setSummaryError("");
+    } catch {
+      setSummaryError("Summary is currently unavailable.");
+    }
+  };
+
   const chartData = [
     {name:"Open",value:summary?.loads_open || 0},
     {name:"Reserved",value:summary?.loads_reserved || 0},
@@ -55,7 +66,7 @@ export default function DashboardPage() {
             <Link to="/loads" className="text-sm font-bold text-sky-700 hover:text-sky-900">View board <span aria-hidden="true">→</span></Link>
           </div>
           {loadsLoading ? <p className="py-8 text-sm text-muted">Loading available loads…</p> : loadsError ? <p role="alert" className="py-8 text-sm text-red-700">{loadsError}</p> :
-            loads.length ? <div className="grid gap-3 md:grid-cols-2">{loads.slice(0,4).map(load => <LoadCard key={load.id} load={load} onUpdated={refreshLoads}/>)}</div> :
+            loads.length ? <div className="grid gap-3 md:grid-cols-2">{loads.slice(0,4).map(load => <LoadCard key={load.id} load={load} onUpdated={refreshDashboard}/>)}</div> :
             <div className="rounded-2xl border border-dashed border-line bg-gray-50 p-8 text-center"><Truck className="mx-auto text-muted" size={26}/><h3 className="mt-3 font-bold">No open loads yet</h3><p className="mt-1 text-sm text-muted">Post the first return load to make it available to drivers.</p><Link to="/loads/new" className="button-primary mt-4">Post a load</Link></div>}
         </div>
         <aside className="surface p-5 sm:p-6">
