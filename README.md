@@ -1,7 +1,7 @@
 # Njira
 **The empty leg, filled.**
 
-Njira is a return-load voice agent for East African truck drivers. A driver who has delivered a load calls a phone number, says where the truck is, where it is going, its capacity and availability. Njira searches a real PostgreSQL load board, reads back an available match, reserves it only after explicit confirmation, and sends SMS details to the driver and shipper.
+Njira is a return-load voice agent for East African truck drivers. A driver who has delivered a load calls a phone number, says where the truck is, where it is going, its capacity and availability. Njira searches a real PostgreSQL load board, reads back an available match, reserves it only after explicit confirmation, and queues SMS details for the driver and shipper.
 
 **No app. No smartphone. No typing. A phone call and an SMS.**
 
@@ -41,19 +41,22 @@ No CI workflows or TypeScript are used.
 ## Local development
 1. Install Docker Compose and copy `.env.example` to `.env`.
 2. Replace `POSTGRES_PASSWORD`, set `SEED_SHIPPER_PHONE` to a number you control, and generate a unique `JWT_SECRET_KEY`.
-3. Generate an `ADMIN_PASSWORD_HASH` with bcrypt and add Twilio/Gemini credentials only when enabling live integrations.
-4. Run `docker compose up --build`.
-5. Apply migrations: `docker compose exec backend alembic upgrade head`.
-6. Seed demo loads: `docker compose exec backend python -m scripts.seed_loads`.
-7. Open the dashboard at `http://localhost:5173`; API docs are at `http://localhost:8000/docs` in development.
+3. Generate an `ADMIN_PASSWORD_HASH` with bcrypt. Keep Twilio/Gemini credentials empty for local-only work.
+4. For local fake webhook calls, set `TWILIO_VALIDATE_SIGNATURE=false` only while `APP_ENV=development`. Never disable signature validation in staging or production.
+5. Run `docker compose up --build`.
+6. Apply migrations: `docker compose exec backend alembic upgrade head`.
+7. Seed demo loads: `docker compose exec backend python -m scripts.seed_loads`.
+8. Open the dashboard at `http://localhost:5173`; API docs are at `http://localhost:8000/docs` in development.
 
-For local phone testing, expose the API through an HTTPS tunnel and set `PUBLIC_BASE_URL` to that exact HTTPS origin. Twilio requires HTTPS webhooks and WSS for ConversationRelay. Configure `CORS_ORIGINS` with the deployed dashboard origin before hosting.
+For local phone testing, expose the API through an HTTPS tunnel and set `PUBLIC_BASE_URL` to that exact HTTPS origin. Twilio requires HTTPS webhooks and WSS for ConversationRelay. Configure `CORS_ORIGINS` with the deployed dashboard origin before hosting. Set `API_ORIGIN` to the public API origin when building/running the frontend container so its Content Security Policy allows the API connection.
+
+The SMS worker starts with Compose. Without Twilio credentials, outbox rows remain pending and no messages are sent. Rows marked `uncertain` need status reconciliation in Twilio before any manual retry.
 
 ## Documentation
 Architecture, conversation design, matching, reservation safety, Twilio setup, deployment, hardening, load testing, demo script, decisions, problems and backlog are documented in [docs/](docs/).
 
-## Security
-Never commit credentials, call transcripts or customer data. Configure HTTPS, Twilio signature validation, a unique JWT secret, backups, Redis persistence and a reviewed data-retention policy before production use.
+## Security and release status
+No live Twilio call, SMS delivery, external Gemini request, production database concurrency run or 20-call load test is claimed by this repository alone. These require configured third-party credentials, an HTTPS/WSS deployment, controlled phone numbers and recorded test evidence. Local tests and container builds must be run before a release. Do not use real customer contacts in the demo seed.
 
 ## License
 MIT — see [LICENSE](LICENSE).
