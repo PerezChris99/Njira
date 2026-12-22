@@ -53,7 +53,7 @@ async def sms_status(request: Request):
     sid = str(form.get("MessageSid", ""))
     status = str(form.get("MessageStatus", "")).lower()
     error_code = str(form.get("ErrorCode", ""))
-    if status:
+    if status and sid:
         async with SessionLocal() as db:
             row = None
             if outbox_id:
@@ -62,12 +62,12 @@ async def sms_status(request: Request):
                 row = (await db.execute(
                     select(SmsLog).where(SmsLog.twilio_sid == sid)
                 )).scalar_one_or_none()
-            if row and (not row.twilio_sid or not sid or row.twilio_sid == sid):
-                # The worker's local "sending" state has no provider SID yet. Treat
+            if row and (not row.twilio_sid or row.twilio_sid == sid):
+                # The worker's local "submitting" state has no provider SID yet. Treat
                 # it as pending for the first provider callback; after a SID exists,
                 # enforce the actual Twilio lifecycle ordering.
                 current_status = (
-                    "pending" if row.status == "sending" and not row.twilio_sid else row.status
+                    "pending" if row.status == "submitting" and not row.twilio_sid else row.status
                 )
                 if should_apply_provider_status(current_status, status):
                     row.twilio_sid = row.twilio_sid or sid or None
