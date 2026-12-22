@@ -2,7 +2,7 @@ from functools import lru_cache
 import re
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import EmailStr, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "development-only-change-this-secret-before-deploy"
     jwt_algorithm: str = "HS256"
     jwt_access_token_minutes: int = Field(default=30, ge=5, le=1440)
-    admin_email: str = "admin@example.com"
+    admin_email: EmailStr = "admin@example.com"
     admin_password_hash: str = ""
 
     twilio_account_sid: str = ""
@@ -51,8 +51,8 @@ class Settings(BaseSettings):
     @field_validator("admin_email")
     @classmethod
     def normalize_admin_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if not normalized or "@" not in normalized:
+        normalized = str(value).strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
             raise ValueError("ADMIN_EMAIL must be a valid email address")
         return normalized
 
