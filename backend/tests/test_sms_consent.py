@@ -28,6 +28,10 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
             to_phone=phone, body="in-flight", idempotency_key="reservation:in-flight",
             status="submitting",
         ),
+        SmsLog(
+            to_phone=phone, body="provider-sending", idempotency_key="reservation:provider-sending",
+            status="sending", twilio_sid="SM" + ("2" * 32),
+        ),
     ])
     await db_session.commit()
 
@@ -43,6 +47,7 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     assert statuses["load-alert:one"] == "cancelled"
     assert statuses["reservation:one"] == "cancelled"
     assert statuses["reservation:in-flight"] == "uncertain"
+    assert statuses["reservation:provider-sending"] == "sending"
     # START clears global suppression but must not revive a pre-STOP claimed row.
     assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
     await db_session.commit()
