@@ -1,4 +1,5 @@
 from functools import lru_cache
+import re
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -59,7 +60,7 @@ class Settings(BaseSettings):
     @classmethod
     def validate_twilio_phone(cls, value: str) -> str:
         normalized = value.strip()
-        if normalized and not __import__("re").fullmatch(r"\+[1-9]\d{7,14}", normalized):
+        if normalized and not re.fullmatch(r"\+[1-9]\d{7,14}", normalized):
             raise ValueError("TWILIO_PHONE_NUMBER must be an E.164 number")
         return normalized
 
