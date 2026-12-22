@@ -47,7 +47,8 @@ The audit also corrected several correctness risks around duplicate load creatio
 - Preserved provider SIDs for unrecognized provider statuses and marked those rows uncertain for reconciliation.
 - Updated ConversationRelay call-duration handling to read `SessionDuration`, with a fallback to `CallDuration`.
 - Removed an unsolicited recovery SMS path, so a call failure does not trigger an outbound text without the intended consent basis.
-- Added production startup checks for credentials, database and Redis URLs, signature validation, HTTPS origins, JWT secret strength and debug mode.
+- Added production startup checks for non-placeholder database credentials and hostnames, database/Redis URLs, signature validation, HTTPS origins, JWT secret strength and debug mode.
+- Bound Compose API and frontend host ports to loopback by default and added trusted-proxy-only `X-Forwarded-For` handling for HTTP and WebSocket rate limits.
 - Added regression-test cases for the corrected paths, including PostgreSQL concurrent replay coverage.
 
 ## Important code still missing
