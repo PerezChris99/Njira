@@ -1,4 +1,6 @@
+import logging
 from datetime import datetime, timezone
+
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import select
@@ -9,6 +11,7 @@ from app.models.sms import SmsLog
 from app.services.sms_service import should_apply_provider_status
 from app.services.state_service import delete_session
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["twilio callbacks"])
 
 
@@ -39,7 +42,11 @@ async def voice_complete(request: Request):
                 if call.outcome == "in_progress":
                     call.outcome = "completed"
                 await db.commit()
-        await delete_session(call_sid)
+        try:
+            await delete_session(call_sid)
+        except Exception:
+            # The call is already ended in PostgreSQL; Redis cleanup is best-effort.
+            logger.exception("Could not clear Redis state after completed call %s", call_sid)
     return Response(
         content='<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>',
         media_type="application/xml",
