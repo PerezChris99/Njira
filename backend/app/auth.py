@@ -3,15 +3,22 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.config import get_settings
 
 settings = get_settings()
 bearer = HTTPBearer(auto_error=False)
 
 class LoginRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.lower()
 
 def create_access_token(subject: str) -> str:
     now = datetime.now(timezone.utc)
