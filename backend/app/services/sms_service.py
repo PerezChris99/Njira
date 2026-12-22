@@ -20,13 +20,13 @@ SENDING_STALE_AFTER = timedelta(minutes=5)
 
 _PROVIDER_STATUS_RANK = {
     "pending": 0,
-    "sending": 1,
     "scheduled": 2,
     "accepted": 2,
     "queued": 3,
-    "sent": 4,
-    "delivered": 5,
-    "read": 6,
+    "sending": 4,
+    "sent": 5,
+    "delivered": 6,
+    "read": 7,
 }
 _PROVIDER_FAILURE_TERMINAL = {"undelivered", "failed", "canceled", "cancelled"}
 
