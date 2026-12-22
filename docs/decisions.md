@@ -4,7 +4,7 @@
 The repository had no commits or refs. GitHub's Contents API only allowed the first commit on the configured default branch. A minimal default-branch bootstrap commit was therefore created to permit creating `perez`. All product implementation changes are committed to `perez`; `main` is reserved for final review/merge.
 
 ## DEC-002 — Gemini model lifecycle
-The requested Gemini 2.0 Flash model was discontinued on 1 June 2026. The SDK stays `google-genai`, while the default model is a configurable supported Flash model. The current default is `gemini-2.5-flash`; verify model availability and account/region access again before deployment.
+The initial specification named Gemini 2.0 Flash, which shut down on 1 June 2026. The interim Gemini 2.5 Flash model is also retired/routed to a replacement as of December 2026. The default is now the stable `gemini-3.8-flash` model, and the model ID remains configurable through `GEMINI_MODEL`. Confirm account/region access and latency against the actual project API key before enabling live calls.
 
 ## DEC-003 — Bounded model responsibility
 Gemini interprets explicit caller slots only. Deterministic parsing remains a fallback and takes precedence when it directly recognizes a field. Every model-provided location/date/capacity is validated; offers and booking facts are sourced only from PostgreSQL.

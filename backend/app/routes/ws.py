@@ -11,7 +11,7 @@ from app.schemas.session import SessionState
 from app.services.agent_service import process_utterance
 from app.services.call_log_service import record_call_start
 from app.services.sms_service import enqueue_sms
-from app.services.state_service import delete_session, get_session, save_session
+from app.services.state_service import get_session, save_session
 from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
@@ -29,8 +29,10 @@ async def allow_socket(websocket: WebSocket) -> bool:
             await redis.expire(key, 60)
         return count <= settings.rate_limit_per_minute
     except Exception:
-        logger.error("Redis unavailable for WebSocket rate limiting")
-        return True
+        logger.exception("Redis unavailable for WebSocket connection rate limiting")
+        # Stateful booking already requires Redis; fail closed instead of degrading
+        # the public WebSocket endpoint into an unmetered connection.
+        return settings.is_development
 
 def _cached_reply(state: SessionState, fingerprint: str, now: datetime) -> str | None:
     cutoff = now - timedelta(seconds=REPLAY_WINDOW_SECONDS)
@@ -180,8 +182,6 @@ async def conversation_relay(websocket: WebSocket):
 
             elif message_type in {"end", "disconnect"}:
                 if call_sid:
-                    # The signed <Connect action> callback finalizes the call record and
-                    # removes session state when Twilio considers the parent call complete.
                     logger.info("ConversationRelay end event received for call %s", call_sid)
                 break
 

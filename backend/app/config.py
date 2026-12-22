@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     twilio_messaging_service_sid: str = ""
     twilio_status_callback_url: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_extraction_timeout_seconds: float = 0.8
     rate_limit_per_minute: int = 60
 
