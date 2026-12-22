@@ -32,7 +32,10 @@ function getInitialIdempotencyKey() {
 
 export default function PostLoadPage() {
   const [form, setForm] = useState(initial);
-  const idempotencyKey = useRef(getInitialIdempotencyKey());
+  const idempotencyKey = useRef(null);
+  if (idempotencyKey.current === null) {
+    idempotencyKey.current = getInitialIdempotencyKey();
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
