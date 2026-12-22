@@ -36,6 +36,9 @@ def currency_for_origin(value: str) -> str | None:
 async def find_best_load(db: AsyncSession, origin: str, destination: str, capacity_tonnes: float,
                          pickup_date: datetime, excluded_ids: list[str] | None = None) -> Load | None:
     origin_key, destination_key = normalize_place(origin), normalize_place(destination)
+    currency = currency_for_origin(origin_key)
+    if currency is None:
+        return None
     start = datetime.combine(pickup_date.date(), time.min, tzinfo=pickup_date.tzinfo or timezone.utc)
     end = start + timedelta(days=1)
     statement = (
@@ -44,8 +47,10 @@ async def find_best_load(db: AsyncSession, origin: str, destination: str, capaci
             Load.shipper_sms_consent.is_(True),
             Load.origin_key == origin_key,
             Load.destination_key == destination_key,
+            Load.currency == currency,
             Load.weight_tonnes <= Decimal(str(capacity_tonnes)),
-            Load.pickup_date >= start, Load.pickup_date < end,
+            Load.pickup_date >= start,
+            Load.pickup_date < end,
         ).order_by(Load.price.desc(), Load.pickup_date.asc(), Load.created_at.asc()).limit(1)
     )
     if excluded_ids:

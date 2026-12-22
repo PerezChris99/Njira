@@ -16,6 +16,7 @@ class SessionState(BaseModel):
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     last_activity_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     alert_registered: bool = False
+    alert_opt_in_pending: bool = False
 
     def touch(self) -> None:
         self.last_activity_at = datetime.now(timezone.utc)

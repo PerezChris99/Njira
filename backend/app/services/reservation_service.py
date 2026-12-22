@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -5,7 +6,12 @@ from app.models.load import Load
 from app.models.reservation import Reservation
 from app.services.sms_service import enqueue_sms
 
+def _valid_e164(phone: str) -> bool:
+    return bool(re.fullmatch(r"\+[1-9]\d{7,14}", phone or ""))
+
 async def reserve_load(db: AsyncSession, load_id: str, call_sid: str, driver_phone: str) -> Reservation | None:
+    if not _valid_e164(driver_phone):
+        return None
     # Release the read-only matching transaction before opening the reservation transaction.
     await db.rollback()
     reservation = None
@@ -15,7 +21,8 @@ async def reserve_load(db: AsyncSession, load_id: str, call_sid: str, driver_pho
         ))).scalar_one_or_none()
         if reservation is None:
             load = (await db.execute(select(Load).where(
-                Load.id == load_id, Load.status == "open"
+                Load.id == load_id, Load.status == "open",
+                Load.shipper_sms_consent.is_(True),
             ).with_for_update(skip_locked=True))).scalar_one_or_none()
             if load is None:
                 return None
@@ -44,5 +51,4 @@ async def reserve_load(db: AsyncSession, load_id: str, call_sid: str, driver_pho
                 f"Route: {load.origin} to {load.destination}; {load.weight_tonnes} tonnes.",
                 f"reservation:{reservation.id}:shipper",
             )
-    # A separate worker delivers these committed outbox rows without extending call latency.
     return reservation
