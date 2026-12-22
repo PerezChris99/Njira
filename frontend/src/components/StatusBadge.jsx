@@ -1,10 +1,10 @@
 const variants = new Set([
-  "open", "matched", "reserved", "confirmed", "cancelled", "error",
-  "in_progress", "no_match", "completed",
+  "open","matched","reserved","confirmed","cancelled","error","in_progress","no_match","completed",
+  "pending","sending","queued","accepted","sent","delivered","read","failed","undelivered","uncertain",
 ]);
 
-export default function StatusBadge({ status = "open" }) {
+export default function StatusBadge({status="open"}) {
   const normalized = String(status).toLowerCase();
   const safe = variants.has(normalized) ? normalized : "error";
-  return <span className={`status status-${safe}`}>{safe.replaceAll("_", " ")}</span>;
+  return <span className={`status status-${safe}`}>{safe.replaceAll("_"," ")}</span>;
 }
