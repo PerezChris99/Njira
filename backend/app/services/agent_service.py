@@ -19,6 +19,7 @@ from app.services.call_log_service import update_call
 from app.services.matching_service import PLACE_ALIASES, find_best_load, normalize_place
 from app.services.reservation_service import ReservationSmsConsentError, reserve_load
 from app.services.sms_consent_service import lock_sms_phone
+from app.time_utils import as_utc
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -422,7 +423,7 @@ async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = 
         matched_load_id=load.id, outcome="matched",
     )
     amount = f"{load.price:,.0f} {load.currency}"
-    pickup = load.pickup_date.astimezone(EAT).strftime("%d %B at %H:%M EAT")
+    pickup = as_utc(load.pickup_date).astimezone(EAT).strftime("%d %B at %H:%M EAT")
     return (preface + " " if preface else "") + (
         f"I found one load: {load.weight_tonnes} tonnes of {load.cargo}, from {load.origin} to {load.destination}, "
         f"pickup {pickup}, for {amount}. The shipper is {load.shipper_name or 'the listed shipper'}. "
