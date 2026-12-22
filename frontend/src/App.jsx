@@ -8,6 +8,7 @@ import DashboardPage from "./pages/DashboardPage";
 import LoadBoardPage from "./pages/LoadBoardPage";
 import PostLoadPage from "./pages/PostLoadPage";
 import CallLogPage from "./pages/CallLogPage";
+import SmsOutboxPage from "./pages/SmsOutboxPage";
 import PrivacyPage from "./pages/PrivacyPage";
 import TermsPage from "./pages/TermsPage";
 import CookiesPage from "./pages/CookiesPage";
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="/loads" element={<LoadBoardPage />} />
         <Route path="/loads/new" element={<PostLoadPage />} />
         <Route path="/calls" element={<CallLogPage />} />
+        <Route path="/sms" element={<SmsOutboxPage />} />
       </Route>
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />

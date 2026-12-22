@@ -7,6 +7,7 @@ from app.middleware.twilio_signature import validate_webhook
 from app.models.call import Call
 from app.models.sms import SmsLog
 from app.services.state_service import delete_session
+from app.services.sms_service import should_apply_provider_status
 
 router = APIRouter(tags=["twilio callbacks"])
 
@@ -53,10 +54,17 @@ async def sms_status(request: Request):
                     select(SmsLog).where(SmsLog.twilio_sid == sid)
                 )).scalar_one_or_none()
             if row and (not row.twilio_sid or not sid or row.twilio_sid == sid):
-                row.twilio_sid = row.twilio_sid or sid or None
-                row.status = status[:20]
-                row.last_error = f"Twilio error {error_code}" if error_code else None
-                if status in {"sent", "delivered", "read"} and row.sent_at is None:
-                    row.sent_at = datetime.now(timezone.utc)
-                await db.commit()
+                # The worker's local "sending" state has no provider SID yet. Treat
+                # it as pending for the first provider callback; after a SID exists,
+                # enforce the actual Twilio lifecycle ordering.
+                current_status = (
+                    "pending" if row.status == "sending" and not row.twilio_sid else row.status
+                )
+                if should_apply_provider_status(current_status, status):
+                    row.twilio_sid = row.twilio_sid or sid or None
+                    row.status = status[:20]
+                    row.last_error = f"Twilio error {error_code}" if error_code else None
+                    if status in {"sent", "delivered", "read"} and row.sent_at is None:
+                        row.sent_at = datetime.now(timezone.utc)
+                    await db.commit()
     return Response(status_code=204)

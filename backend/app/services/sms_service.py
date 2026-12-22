@@ -11,6 +11,37 @@ settings = get_settings()
 MAX_ATTEMPTS = 5
 SENDING_STALE_AFTER = timedelta(minutes=5)
 
+_PROVIDER_STATUS_RANK = {
+    "pending": 0,
+    "sending": 1,
+    "scheduled": 2,
+    "accepted": 2,
+    "queued": 3,
+    "sent": 4,
+    "delivered": 5,
+    "read": 6,
+}
+_PROVIDER_FAILURE_TERMINAL = {"undelivered", "failed", "canceled", "cancelled"}
+
+
+def should_apply_provider_status(current_status: str, incoming_status: str) -> bool:
+    """Reject stale/out-of-order callbacks while allowing uncertain rows to reconcile."""
+    current = (current_status or "pending").strip().lower()
+    incoming = (incoming_status or "").strip().lower()
+    if incoming not in _PROVIDER_STATUS_RANK and incoming not in _PROVIDER_FAILURE_TERMINAL:
+        return False
+    if current == incoming:
+        return True
+    if current in _PROVIDER_FAILURE_TERMINAL or current in {"delivered", "read"}:
+        return current == "delivered" and incoming == "read"
+    if current == "uncertain":
+        return True
+    if incoming in _PROVIDER_FAILURE_TERMINAL:
+        return True
+    current_rank = _PROVIDER_STATUS_RANK.get(current, -1)
+    incoming_rank = _PROVIDER_STATUS_RANK.get(incoming, -1)
+    return incoming_rank >= current_rank
+
 def retry_delay_seconds(attempts: int) -> int:
     """Bounded exponential delay after an explicit provider rejection."""
     return min(300, 15 * (2 ** max(0, attempts - 1)))
@@ -125,17 +156,26 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 )
                 accepted += 1
             except httpx.HTTPStatusError as exc:
-                # A Twilio HTTP response confirms that this request was rejected.
                 status_code = exc.response.status_code
-                permanent = 400 <= status_code < 500 and status_code != 429
-                next_status = "undelivered" if permanent else "failed"
+                # A 429 is an explicit rate-limit rejection and is safe to retry.
+                # Other 4xx responses are permanent request rejections. A 408, 5xx,
+                # or redirect can be ambiguous, so park it instead of risking a duplicate.
+                if status_code == 429:
+                    next_status = "failed"
+                    message = "Twilio rate-limited this request; retry is safe."
+                elif 400 <= status_code < 500 and status_code != 408:
+                    next_status = "undelivered"
+                    message = "Twilio rejected this request permanently."
+                else:
+                    next_status = "uncertain"
+                    message = "Provider HTTP response may be ambiguous; reconcile before retry."
                 await db.execute(
                     update(SmsLog).where(SmsLog.id == row.id, SmsLog.status == "sending").values(
                         status=next_status,
-                        last_error=f"Twilio HTTP {status_code}: {exc.response.text[:300]}",
+                        last_error=f"{message} HTTP {status_code}: {exc.response.text[:300]}",
                     )
                 )
-                logger.warning("Twilio rejected outbox message %s with HTTP %s", row.id, status_code)
+                logger.warning("Twilio returned HTTP %s for outbox message %s (%s)", status_code, row.id, next_status)
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 # Connection could not be established, so Twilio did not receive a request.
                 await db.execute(
