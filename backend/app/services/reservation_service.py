@@ -51,6 +51,8 @@ async def reserve_load(
         if existing is not None:
             if load.status == "cancelled" or existing.status == "cancelled":
                 return None
+            if existing.driver_phone != driver_phone:
+                return None
             if existing.status in {"reserved", "confirmed"}:
                 return existing
             return None
