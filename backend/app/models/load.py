@@ -17,7 +17,7 @@ class Load(IdMixin, CreatedAtMixin, Base):
         UniqueConstraint("idempotency_key", name="uq_loads_idempotency_key"),
         CheckConstraint("status IN ('open','reserved','confirmed','cancelled','expired')", name="ck_loads_status"),
         CheckConstraint("weight_tonnes > 0 AND weight_tonnes <= 100", name="ck_loads_weight_range"),
-        CheckConstraint("price > 0", name="ck_loads_positive_price"),
+        CheckConstraint("price > 0 AND price <= 100000000000", name="ck_loads_positive_price"),
         CheckConstraint("origin_key <> destination_key", name="ck_loads_distinct_route"),
         CheckConstraint(
             "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR "
