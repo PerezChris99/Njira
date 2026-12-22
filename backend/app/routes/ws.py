@@ -1,7 +1,6 @@
 import hashlib
 import json
 import logging
-import re
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.config import get_settings
@@ -11,7 +10,6 @@ from app.redis_client import get_redis
 from app.schemas.session import SessionState
 from app.services.agent_service import process_utterance
 from app.services.call_log_service import record_call_start
-from app.services.sms_service import enqueue_sms
 from app.services.state_service import get_session, save_session
 
 logger = logging.getLogger(__name__)
@@ -158,15 +156,6 @@ async def conversation_relay(websocket: WebSocket):
                 except Exception:
                     logger.exception("Call turn failed for call %s", call_sid)
                     reply = "I'm having trouble checking loads. I cannot confirm a reservation right now. Please try again shortly."
-                    if re.fullmatch(r"\+[1-9]\d{7,14}", state.caller_phone or ""):
-                        try:
-                            async with SessionLocal() as db:
-                                await enqueue_sms(
-                                    db, state.caller_phone, reply, f"call-failure:{call_sid}"
-                                )
-                                await db.commit()
-                        except Exception:
-                            logger.exception("Unable to queue recovery SMS for call %s", call_sid)
                 else:
                     state.processed_turns.append({
                         "fingerprint":fingerprint,
