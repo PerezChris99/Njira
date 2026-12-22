@@ -17,24 +17,17 @@ from app.services.reservation_service import reserve_load
 logger = logging.getLogger(__name__)
 settings = get_settings()
 EAT = ZoneInfo("Africa/Kampala")
-_WORD_NUMBERS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
-    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
-    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
-    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
-}
+_WORD_NUMBERS = {"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,
+ "ten":10,"eleven":11,"twelve":12,"thirteen":13,"fourteen":14,"fifteen":15,"sixteen":16,
+ "seventeen":17,"eighteen":18,"nineteen":19,"twenty":20,"thirty":30,"forty":40,"fifty":50,
+ "sixty":60,"seventy":70,"eighty":80,"ninety":90}
 _PLACES = sorted(PLACE_ALIASES, key=len, reverse=True)
 
 def _deterministic_extract(text: str) -> dict:
     raw = text.lower()
-    found: dict = {}
-    origin_match = re.search(
-        r"\b(?:empty\s+(?:in|at)|in|at|from)\s+([a-z ]+?)(?=,|\s+(?:and|heading|going|to|tomorrow|today|tonight|with|capacity)|$)", raw
-    )
-    destination_match = re.search(
-        r"\b(?:heading\s+to|going\s+to|bound\s+for|to)\s+([a-z ]+?)(?=,|\s+(?:tomorrow|today|tonight|on|with|and|for)|$)", raw
-    )
+    found = {}
+    origin_match = re.search(r"\b(?:empty\s+(?:in|at)|in|at|from)\s+([a-z ]+?)(?=,|\s+(?:and|heading|going|to|tomorrow|today|tonight|with|capacity)|$)", raw)
+    destination_match = re.search(r"\b(?:heading\s+to|going\s+to|bound\s+for|to)\s+([a-z ]+?)(?=,|\s+(?:tomorrow|today|tonight|on|with|and|for)|$)", raw)
     if origin_match:
         value = origin_match.group(1).strip()
         found["origin"] = next((p for p in _PLACES if value == p or value.startswith(p + " ")), value)
@@ -44,54 +37,36 @@ def _deterministic_extract(text: str) -> dict:
     mentions = []
     for place in _PLACES:
         match = re.search(r"\b" + re.escape(place) + r"\b", raw)
-        if match:
-            mentions.append((match.start(), place))
+        if match: mentions.append((match.start(), place))
     mentions.sort()
     if len(mentions) >= 2:
-        found.setdefault("origin", mentions[0][1])
-        found.setdefault("destination", mentions[1][1])
+        found.setdefault("origin", mentions[0][1]); found.setdefault("destination", mentions[1][1])
     numeric = re.search(r"(\d+(?:\.\d+)?)\s*(?:tonnes?|tons?|t)\b", raw)
-    if numeric:
-        found["capacity_tonnes"] = float(numeric.group(1))
+    if numeric: found["capacity_tonnes"] = float(numeric.group(1))
     else:
-        words = re.search(
-            r"\b(" + "|".join(_WORD_NUMBERS) + r")(?:[- ](" + "|".join(_WORD_NUMBERS) + r"))?\s+tonnes?\b", raw
-        )
-        if words:
-            found["capacity_tonnes"] = float(
-                _WORD_NUMBERS[words.group(1)] + _WORD_NUMBERS.get(words.group(2), 0)
-            )
+        words = re.search(r"\b(" + "|".join(_WORD_NUMBERS) + r")(?:[- ](" + "|".join(_WORD_NUMBERS) + r"))?\s+tonnes?\b", raw)
+        if words: found["capacity_tonnes"] = float(_WORD_NUMBERS[words.group(1)] + _WORD_NUMBERS.get(words.group(2), 0))
     now = datetime.now(EAT)
-    if "day after tomorrow" in raw:
-        found["pickup_date"] = (now + timedelta(days=2)).date().isoformat()
-    elif "tomorrow" in raw:
-        found["pickup_date"] = (now + timedelta(days=1)).date().isoformat()
-    elif "today" in raw or "tonight" in raw:
-        found["pickup_date"] = now.date().isoformat()
+    if "day after tomorrow" in raw: found["pickup_date"] = (now + timedelta(days=2)).date().isoformat()
+    elif "tomorrow" in raw: found["pickup_date"] = (now + timedelta(days=1)).date().isoformat()
+    elif "today" in raw or "tonight" in raw: found["pickup_date"] = now.date().isoformat()
     else:
         iso = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", raw)
-        if iso:
-            found["pickup_date"] = iso.group(1)
+        if iso: found["pickup_date"] = iso.group(1)
     return found
 
 async def extract_slots(text: str) -> dict:
     extracted = _deterministic_extract(text)
-    if not settings.gemini_api_key:
-        return extracted
-    prompt = (
-        "Extract only explicit truck-load search fields from this caller transcript. "
-        "Return JSON with origin, destination, capacity_tonnes, pickup_date (YYYY-MM-DD). "
-        "Use null for unknown values. Never infer missing values. Transcript: " + text[:800]
-    )
+    if not settings.gemini_api_key: return extracted
+    prompt = ("Extract only explicit truck-load search fields from this caller transcript. "
+              "Return JSON with origin, destination, capacity_tonnes, pickup_date (YYYY-MM-DD). "
+              "Use null for unknown values. Never infer missing values. Transcript: " + text[:800])
     client = genai.Client(api_key=settings.gemini_api_key)
     try:
-        response = await asyncio.wait_for(
-            client.aio.models.generate_content(
-                model=settings.gemini_model, contents=prompt,
-                config={"response_mime_type": "application/json"},
-            ),
-            timeout=settings.gemini_extraction_timeout_seconds,
-        )
+        response = await asyncio.wait_for(client.aio.models.generate_content(
+            model=settings.gemini_model, contents=prompt,
+            config={"response_mime_type": "application/json"},
+        ), timeout=settings.gemini_extraction_timeout_seconds)
         candidate = json.loads(response.text or "{}")
         if isinstance(candidate, dict):
             for key in ("origin", "destination"):
@@ -107,10 +82,8 @@ async def extract_slots(text: str) -> dict:
     except Exception:
         logger.info("Gemini extraction unavailable or timed out; deterministic extraction used")
     finally:
-        try:
-            await client.aio.aclose()
-        except Exception:
-            pass
+        try: await client.aio.aclose()
+        except Exception: pass
     return extracted
 
 def _affirmative(text: str) -> bool:
@@ -120,18 +93,14 @@ def _negative(text: str) -> bool:
     return bool(re.search(r"\b(no|no thanks|decline|not this|another|next one)\b", text.lower()))
 
 def _missing_question(state: SessionState) -> str:
-    if not state.origin:
-        return "Where are you empty?"
-    if not state.destination:
-        return "Where are you heading?"
-    if not state.capacity_tonnes:
-        return "How many tonnes can your truck carry?"
-    if not state.pickup_date:
-        return "When can you pick up? Today, tomorrow, or another date?"
+    if not state.origin: return "Where are you empty?"
+    if not state.destination: return "Where are you heading?"
+    if not state.capacity_tonnes: return "How many tonnes can your truck carry?"
+    if not state.pickup_date: return "When can you pick up? Today, tomorrow, or another date?"
     return ""
 
 async def process_utterance(db: AsyncSession, state: SessionState, text: str) -> str:
-    state.history.append({"role": "driver", "text": text[:500]})
+    state.history.append({"role":"driver","text":text[:500]})
     state.history = state.history[-20:]
     if state.selected_load_id and _affirmative(text):
         reservation = await reserve_load(db, state.selected_load_id, state.call_sid, state.caller_phone)
@@ -154,19 +123,16 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
         if isinstance(value, str) and normalize_place(value) in PLACE_ALIASES.values():
             setattr(state, key, normalize_place(value))
     capacity = slots.get("capacity_tonnes")
-    if isinstance(capacity, (float, int)) and 0 < float(capacity) <= 100:
+    if isinstance(capacity, (float,int)) and 0 < float(capacity) <= 100:
         state.capacity_tonnes = float(capacity)
     date_value = slots.get("pickup_date")
     if isinstance(date_value, str):
         try:
             parsed = datetime.strptime(date_value, "%Y-%m-%d").replace(tzinfo=EAT)
-            if parsed.date() >= datetime.now(EAT).date():
-                state.pickup_date = parsed
-        except ValueError:
-            pass
+            if parsed.date() >= datetime.now(EAT).date(): state.pickup_date = parsed
+        except ValueError: pass
     question = _missing_question(state)
-    if question:
-        return question
+    if question: return question
     return await _find_and_offer(db, state)
 
 async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = "") -> str:
@@ -174,19 +140,15 @@ async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = 
                                 state.capacity_tonnes or 0, state.pickup_date or datetime.now(EAT),
                                 state.offered_load_ids)
     if not load:
-        if not state.alert_registered and state.origin and state.destination and state.capacity_tonnes:
+        if not state.alert_registered and state.origin and state.destination and state.capacity_tonnes and state.caller_phone != "unknown":
             db.add(LoadAlert(phone=state.caller_phone, origin_key=normalize_place(state.origin),
                              destination_key=normalize_place(state.destination),
                              max_weight_tonnes=Decimal(str(state.capacity_tonnes))))
             await db.commit()
             state.alert_registered = True
         await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
-                          capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
-                          outcome="no_match")
-        return (preface + " " if preface else "") + (
-            "I couldn't find an open load matching that route and capacity for that date. "
-            "I've registered your number for a matching-load text. Please call again before accepting any offer."
-        )
+                          capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date, outcome="no_match")
+        return (preface + " " if preface else "") + "I couldn't find an open load matching that route and capacity for that date. I've registered your number for a matching-load text. Please call again before accepting any offer."
     state.selected_load_id = load.id
     state.offered_load_ids.append(load.id)
     await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
@@ -195,8 +157,7 @@ async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = 
     amount = f"{load.price:,.0f} {load.currency}"
     pickup = load.pickup_date.astimezone(EAT).strftime("%d %B at %H:%M EAT")
     return (preface + " " if preface else "") + (
-        f"I found one load: {load.weight_tonnes} tonnes of {load.cargo}, from {load.origin} to "
-        f"{load.destination}, pickup {pickup}, for {amount}. The shipper is "
-        f"{load.shipper_name or 'the listed shipper'}. Would you like me to reserve it? "
-        "Say book it or no for another load."
+        f"I found one load: {load.weight_tonnes} tonnes of {load.cargo}, from {load.origin} to {load.destination}, "
+        f"pickup {pickup}, for {amount}. The shipper is {load.shipper_name or 'the listed shipper'}. "
+        "Would you like me to reserve it? Say book it or no for another load."
     )

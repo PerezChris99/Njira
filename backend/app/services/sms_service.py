@@ -22,18 +22,21 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     if not settings.twilio_account_sid or not settings.twilio_auth_token:
         logger.warning("Twilio credentials missing; SMS outbox remains pending")
         return 0
-    stale_sending = datetime.now(timezone.utc) - timedelta(minutes=3)
+    retry_before = datetime.now(timezone.utc) - timedelta(minutes=3)
+    stale = or_(SmsLog.last_attempt_at.is_(None), SmsLog.last_attempt_at < retry_before)
     rows = (await db.execute(
         select(SmsLog).where(
             or_(SmsLog.status.in_(["pending", "failed"]),
-                (SmsLog.status == "sending") & (SmsLog.created_at < stale_sending)),
+                (SmsLog.status == "sending") & stale),
             SmsLog.attempts < 5,
         ).order_by(SmsLog.created_at).limit(limit).with_for_update(skip_locked=True)
     )).scalars().all()
+    now = datetime.now(timezone.utc)
     for row in rows:
         row.status = "sending"
         row.attempts += 1
-    await db.commit()  # Claim outbox rows before making external calls.
+        row.last_attempt_at = now
+    await db.commit()
     sent = 0
     async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
         for row in rows:

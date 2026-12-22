@@ -1,4 +1,5 @@
-from sqlalchemy import func, select
+from datetime import datetime, timezone
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.alert import LoadAlert
 from app.models.load import Load
@@ -16,6 +17,7 @@ async def create_load(db: AsyncSession, payload: LoadCreate) -> Load:
         LoadAlert.active.is_(True), LoadAlert.origin_key == load.origin_key,
         LoadAlert.destination_key == load.destination_key,
         LoadAlert.max_weight_tonnes >= load.weight_tonnes,
+        or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
     ))).scalars().all()
     for alert in alerts:
         await enqueue_sms(db, alert.phone,
