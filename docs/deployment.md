@@ -4,11 +4,11 @@
 - Copy `.env.example` to `.env`; replace DB password, admin secret/hash and demo shipper number.
 - Configure `PUBLIC_BASE_URL` to the public HTTPS API origin for real Twilio callbacks; leave external integrations disabled for local-only use.
 - Run `docker compose up --build`.
-- Apply migrations: `docker compose exec backend alembic upgrade head`.
+- Compose runs the one-shot `migrate` service before the API and worker start; it applies all Alembic migrations to the configured database.
 - Seed controlled demo inventory: `docker compose exec backend python -m scripts.seed_loads`.
 - Dashboard: `http://localhost:5173`; API: `http://localhost:8000`.
 
-The frontend image is a production static build served by Nginx. The Dockerfile expects `frontend/nginx.conf.template`. `VITE_API_BASE_URL` is a frontend build argument and `API_ORIGIN` is the matching runtime Content Security Policy allowlist entry; set both to the hosted API origin for a separately hosted API. The local defaults point to `http://localhost:8000`. CI workflows are intentionally absent; run the documented manual release checks in the README, including building all images. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. Without Twilio credentials, rows remain pending and no messages are sent.
+The frontend image is a production static build served by Nginx. The Dockerfile expects `frontend/nginx.conf.template`. `VITE_API_BASE_URL` is a frontend build argument and `API_ORIGIN` is the matching runtime Content Security Policy allowlist entry; set both to the hosted API origin for a separately hosted API. The local defaults point to `http://localhost:8000`. CI workflows are intentionally absent. Keep the backend regression suite and release verification in the team's controlled release process. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. Without Twilio credentials, rows remain pending and no messages are sent.
 
 ## Production checklist
 - Run API, PostgreSQL and Redis as managed services or separately managed containers.
@@ -18,7 +18,7 @@ The frontend image is a production static build served by Nginx. The Dockerfile 
 - Set `PUBLIC_BASE_URL` to the exact public HTTPS origin; it is used to construct Twilio webhook and WSS signature targets.
 - Set production Twilio credentials, a public phone number, callback URL, CORS origins and a verified Gemini model.
 - Keep `TWILIO_VALIDATE_SIGNATURE=true`; set Redis persistence/high availability and PostgreSQL backups.
-- Run Alembic migrations as a release step, not concurrently in every API worker.
+- Run Alembic migrations once as a release step; the Compose `migrate` service is a one-shot job and does not run inside API replicas.
 - Use a least-privilege DB user; separate migration credentials from runtime credentials where possible.
 - Monitor health, API errors, webhook response time, pending/failed/uncertain SMS counts, provider callbacks and DB pool saturation.
 - Reconcile `uncertain` SMS rows using Twilio's message status before any manual resend. Do not automatically retry an ambiguous timeout because Twilio may already have accepted it.
