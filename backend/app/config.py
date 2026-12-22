@@ -1,5 +1,6 @@
 from functools import lru_cache
 import re
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 from typing import Literal
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
     debug: bool = False
     public_base_url: str = ""
     cors_origins: str = "http://localhost:5173"
+    trusted_proxy_ips: str = ""
     log_level: str = "INFO"
 
     database_url: str = "postgresql+asyncpg://njira:njira@localhost:5432/njira"
@@ -48,6 +50,20 @@ class Settings(BaseSettings):
         if normalized not in {"development", "test", "staging", "production"}:
             raise ValueError("APP_ENV must be development, test, staging, or production")
         return normalized
+
+    @field_validator("trusted_proxy_ips")
+    @classmethod
+    def validate_trusted_proxy_ips(cls, value: str) -> str:
+        addresses = []
+        for candidate in value.split(","):
+            candidate = candidate.strip()
+            if not candidate:
+                continue
+            try:
+                addresses.append(str(ip_address(candidate)))
+            except ValueError as exc:
+                raise ValueError("TRUSTED_PROXY_IPS must contain only explicit IP addresses") from exc
+        return ",".join(addresses)
 
     @field_validator("admin_email")
     @classmethod
@@ -133,6 +149,10 @@ class Settings(BaseSettings):
                 ):
                     raise ValueError("Production CORS origins must be explicit HTTPS dashboard origins")
         return self
+
+    @property
+    def trusted_proxy_ip_list(self) -> set[str]:
+        return {item for item in self.trusted_proxy_ips.split(",") if item}
 
     @property
     def is_development(self) -> bool:
