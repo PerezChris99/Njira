@@ -5,7 +5,7 @@ from app.models.alert import LoadAlert
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
 from app.services.sms_consent_service import apply_sms_keyword
-from app.services.sms_service import enqueue_sms
+from app.services.sms_service import _row_ready_for_submission, enqueue_sms
 
 
 @pytest.mark.asyncio
@@ -43,6 +43,11 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     assert statuses["load-alert:one"] == "cancelled"
     assert statuses["reservation:one"] == "cancelled"
     assert statuses["reservation:in-flight"] == "uncertain"
+    # START clears global suppression but must not revive a pre-STOP claimed row.
+    assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
+    await db_session.commit()
+    in_flight = next(row for row in messages if row.idempotency_key == "reservation:in-flight")
+    assert await _row_ready_for_submission(db_session, in_flight.id, phone) is False
 
     # Duplicate STOP webhooks are idempotent.
     assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"

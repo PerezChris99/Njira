@@ -134,6 +134,82 @@ def _affirmative(text: str) -> bool:
 def _negative(text: str) -> bool:
     return bool(re.search(r"\b(no|no thanks|decline|not this|don't|dont|do not|another|next one)\b", text.lower()))
 
+def _parse_standalone_capacity(text: str) -> float | None:
+    raw = re.sub(r"[.!?,]", "", text.casefold()).strip()
+    raw = re.sub(
+        r"^(?:my truck can carry|i can carry|capacity is|it carries|about|around)\s+",
+        "",
+        raw,
+    )
+    raw = re.sub(r"\s*(?:tonnes?|tons?|t)$", "", raw).strip()
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,2})?", raw):
+        value = float(raw)
+        return value if 0 < value <= 100 else None
+    words = re.fullmatch(
+        r"(" + "|".join(_WORD_NUMBERS) + r")(?:[- ](" + "|".join(_WORD_NUMBERS) + r"))?",
+        raw,
+    )
+    if words:
+        value = _WORD_NUMBERS[words.group(1)] + _WORD_NUMBERS.get(words.group(2), 0)
+        return float(value) if 0 < value <= 100 else None
+    return None
+
+
+def _contextualize_slots(state: SessionState, text: str, extracted: dict) -> dict:
+    """Use the active prompt context to interpret short one-field driver replies."""
+    slots = dict(extracted)
+    raw = text.casefold()
+    mentioned = []
+    for place in _PLACES:
+        match = re.search(r"\b" + re.escape(place) + r"\b", raw)
+        if match:
+            mentioned.append((match.start(), place))
+    unique_places = list(dict.fromkeys(place for _, place in sorted(mentioned)))
+
+    if len(unique_places) == 1:
+        place = unique_places[0]
+        parsed_origin = slots.get("origin")
+        parsed_destination = slots.get("destination")
+        if not state.origin and not state.destination:
+            if not (
+                isinstance(parsed_origin, str) and normalize_place(parsed_origin) in PLACE_ALIASES.values()
+            ) and not (
+                isinstance(parsed_destination, str) and normalize_place(parsed_destination) in PLACE_ALIASES.values()
+            ):
+                slots["origin"] = place
+        elif state.origin and not state.destination:
+            if not (
+                isinstance(parsed_destination, str)
+                and normalize_place(parsed_destination) in PLACE_ALIASES.values()
+            ):
+                if not isinstance(parsed_origin, str) or normalize_place(parsed_origin) == place:
+                    slots.pop("origin", None)
+                    slots["destination"] = place
+        elif state.destination and not state.origin:
+            if not (
+                isinstance(parsed_origin, str)
+                and normalize_place(parsed_origin) in PLACE_ALIASES.values()
+            ):
+                if not isinstance(parsed_destination, str) or normalize_place(parsed_destination) == place:
+                    slots.pop("destination", None)
+                    slots["origin"] = place
+
+    if not state.capacity_tonnes:
+        direct_capacity = _parse_standalone_capacity(text)
+        if direct_capacity is not None:
+            slots["capacity_tonnes"] = direct_capacity
+    return slots
+
+
+async def _safe_update_call(db: AsyncSession, call_sid: str, **values) -> None:
+    """Call telemetry must not turn a committed booking or valid offer into an error."""
+    try:
+        await update_call(db, call_sid, **values)
+    except Exception:
+        await db.rollback()
+        logger.exception("Call telemetry update failed for call %s", call_sid)
+
+
 def _missing_question(state: SessionState) -> str:
     if not state.origin:
         return "Where are you empty?"
@@ -154,6 +230,7 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
         LoadAlert.origin_key == normalize_place(state.origin or ""),
         LoadAlert.destination_key == normalize_place(state.destination or ""),
         LoadAlert.max_weight_tonnes == Decimal(str(state.capacity_tonnes)),
+        LoadAlert.pickup_date == state.pickup_date.date(),
         LoadAlert.active.is_(True),
         (LoadAlert.expires_at.is_(None)) | (LoadAlert.expires_at > now),
     ))).scalar_one_or_none()
@@ -163,7 +240,8 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
             origin_key=normalize_place(state.origin or ""),
             destination_key=normalize_place(state.destination or ""),
             max_weight_tonnes=Decimal(str(state.capacity_tonnes)),
-            expires_at=now + timedelta(days=30),
+            pickup_date=state.pickup_date.date(),
+            expires_at=state.pickup_date + timedelta(days=1),
         ))
         await db.commit()
     state.alert_registered = True
@@ -179,7 +257,7 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
             reservation = await reserve_load(db, state.selected_load_id, state.call_sid, state.caller_phone)
             if reservation:
                 state.confirmed = True
-                await update_call(
+                await _safe_update_call(
                     db, state.call_sid, origin=state.origin, destination=state.destination,
                     capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
                     matched_load_id=state.selected_load_id, outcome="reserved",
@@ -240,7 +318,7 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
             + " when a matching load is posted? Please say yes or no."
         )
 
-    slots = await extract_slots(text)
+    slots = _contextualize_slots(state, text, await extract_slots(text))
     for key in ("origin", "destination"):
         value = slots.get(key)
         if isinstance(value, str) and normalize_place(value) in PLACE_ALIASES.values():
@@ -268,7 +346,7 @@ async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = 
         state.offered_load_ids,
     )
     if not load:
-        await update_call(
+        await _safe_update_call(
             db, state.call_sid, origin=state.origin, destination=state.destination,
             capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
             outcome="no_match",
@@ -285,7 +363,7 @@ async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = 
         )
     state.selected_load_id = load.id
     state.offered_load_ids.append(load.id)
-    await update_call(
+    await _safe_update_call(
         db, state.call_sid, origin=state.origin, destination=state.destination,
         capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
         matched_load_id=load.id, outcome="matched",

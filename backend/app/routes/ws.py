@@ -7,12 +7,12 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.config import get_settings
 from app.db import SessionLocal
 from app.middleware.twilio_signature import validate_websocket
+from app.redis_client import get_redis
 from app.schemas.session import SessionState
 from app.services.agent_service import process_utterance
 from app.services.call_log_service import record_call_start
 from app.services.sms_service import enqueue_sms
 from app.services.state_service import get_session, save_session
-from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["twilio"])
@@ -146,26 +146,15 @@ async def conversation_relay(websocket: WebSocket):
                     try:
                         await save_session(state)
                     except Exception:
+                        # Replay cache persistence is not a prerequisite for a
+                        # response already produced from a completed turn.
                         redis_ready = False
                         logger.exception("Redis session write failed while replaying call %s", call_sid)
-                        await websocket.send_text(json.dumps({
-                            "type":"text",
-                            "token":"The booking service is temporarily unavailable. Please call again later.",
-                            "last":True,
-                        }))
-                        continue
                     await websocket.send_text(json.dumps({"type":"text", "token":cached, "last":True}))
                     continue
                 try:
                     async with SessionLocal() as db:
                         reply = await process_utterance(db, state, prompt)
-                    state.processed_turns.append({
-                        "fingerprint":fingerprint,
-                        "response":reply,
-                        "processed_at":now.isoformat(),
-                    })
-                    state.processed_turns = state.processed_turns[-MAX_CACHED_TURNS:]
-                    await save_session(state)
                 except Exception:
                     logger.exception("Call turn failed for call %s", call_sid)
                     reply = "I'm having trouble checking loads. I cannot confirm a reservation right now. Please try again shortly."
@@ -178,6 +167,21 @@ async def conversation_relay(websocket: WebSocket):
                                 await db.commit()
                         except Exception:
                             logger.exception("Unable to queue recovery SMS for call %s", call_sid)
+                else:
+                    state.processed_turns.append({
+                        "fingerprint":fingerprint,
+                        "response":reply,
+                        "processed_at":now.isoformat(),
+                    })
+                    state.processed_turns = state.processed_turns[-MAX_CACHED_TURNS:]
+                    try:
+                        await save_session(state)
+                    except Exception:
+                        # A database action may already have committed (for example,
+                        # a reservation). Preserve its spoken result; do not tell the
+                        # driver that a completed booking failed because Redis write failed.
+                        redis_ready = False
+                        logger.exception("Redis session write failed after completed turn for call %s", call_sid)
                 await websocket.send_text(json.dumps({"type":"text", "token":reply, "last":True}))
 
             elif message_type in {"end", "disconnect"}:
