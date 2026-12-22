@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -28,8 +29,8 @@ async def main():
     shipper_phone = os.getenv("SEED_SHIPPER_PHONE", "").strip()
     if not shipper_phone:
         raise SystemExit("Set SEED_SHIPPER_PHONE to a phone number you control before seeding.")
-    if not shipper_phone.startswith("+"):
-        raise SystemExit("SEED_SHIPPER_PHONE must be an international E.164 number.")
+    if not re.fullmatch(r"\+[1-9]\d{7,14}", shipper_phone):
+        raise SystemExit("SEED_SHIPPER_PHONE must be a valid international E.164 number.")
     now = datetime.now(EAT)
     created = 0
     async with SessionLocal() as db:
