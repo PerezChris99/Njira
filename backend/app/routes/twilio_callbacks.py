@@ -6,8 +6,8 @@ from app.db import SessionLocal
 from app.middleware.twilio_signature import validate_webhook
 from app.models.call import Call
 from app.models.sms import SmsLog
-from app.services.state_service import delete_session
 from app.services.sms_service import should_apply_provider_status
+from app.services.state_service import delete_session
 
 router = APIRouter(tags=["twilio callbacks"])
 
@@ -78,7 +78,7 @@ async def sms_inbound(request: Request):
     # Twilio Advanced Opt-Out may provide OptOutType; Body supports standard
     # keyword handling when Advanced Opt-Out is not configured.
     keyword = str(form.get("OptOutType") or form.get("Body") or "").strip().upper()
-    if phone and keyword in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "START"}:
+    if phone and keyword in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "START", "UNSTOP"}:
         from app.services.sms_consent_service import apply_sms_keyword
 
         async with SessionLocal() as db:
