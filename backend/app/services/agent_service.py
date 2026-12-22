@@ -235,7 +235,6 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
     if await db.get(SmsOptOut, state.caller_phone):
         return False
 
-    now = datetime.now(EAT)
     identity = (
         LoadAlert.phone == state.caller_phone,
         LoadAlert.origin_key == normalize_place(state.origin or ""),
@@ -283,9 +282,8 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
                 )
             except ReservationSmsConsentError:
                 return (
-                    "I cannot reserve this load because the driver or shipper number is opted out of SMS. "
-                    "The recipient must reply START before the booking can proceed. "
-                    "You can then confirm again or call back."
+                    "I cannot reserve this load because one participant has opted out of SMS. "
+                    "Please contact the dispatcher; the affected recipient must send START before another booking attempt."
                 )
             if reservation:
                 state.confirmed = True
@@ -302,9 +300,12 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
                     select(SmsLog).where(SmsLog.idempotency_key.in_(keys))
                 )).scalars().all()
                 if len(queued) == 2:
-                    if any(row.status in {"cancelled", "undelivered"} for row in queued):
+                    if any(
+                        row.status in {"cancelled", "undelivered", "uncertain", "failed"}
+                        for row in queued
+                    ):
                         return (
-                            "Your load is reserved, but SMS is disabled or rejected for one or more recipients. "
+                            "Your load is reserved, but at least one SMS notification is not confirmed. "
                             "Please contact the dispatcher before departure."
                         )
                     return (
