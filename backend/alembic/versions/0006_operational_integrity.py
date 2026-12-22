@@ -21,7 +21,19 @@ def upgrade():
     op.create_check_constraint(
         "ck_loads_weight_range", "loads", "weight_tonnes > 0 AND weight_tonnes <= 100"
     )
-    op.create_check_constraint("ck_loads_positive_price", "loads", "price > 0")
+    op.create_check_constraint(
+        "ck_loads_positive_price", "loads", "price > 0 AND price <= 100000000000"
+    )
+    op.create_check_constraint(
+        "ck_load_alerts_max_weight",
+        "load_alerts",
+        "max_weight_tonnes > 0 AND max_weight_tonnes <= 100",
+    )
+    op.create_check_constraint(
+        "ck_load_alerts_distinct_route",
+        "load_alerts",
+        "origin_key <> destination_key",
+    )
     op.create_check_constraint(
         "ck_loads_distinct_route", "loads", "origin_key <> destination_key"
     )
@@ -68,6 +80,8 @@ def downgrade():
     op.drop_index("ix_sms_log_to_phone_created", table_name="sms_log")
     op.drop_index("ix_calls_created_at", table_name="calls")
     op.drop_index("uq_load_alerts_active_subscription", table_name="load_alerts")
+    op.drop_constraint("ck_load_alerts_distinct_route", "load_alerts", type_="check")
+    op.drop_constraint("ck_load_alerts_max_weight", "load_alerts", type_="check")
     op.drop_constraint("ck_sms_log_status", "sms_log", type_="check")
     op.drop_constraint("ck_reservations_status", "reservations", type_="check")
     op.drop_constraint("ck_loads_distinct_route", "loads", type_="check")
