@@ -39,6 +39,15 @@ async def test_no_match_requires_explicit_sms_opt_in(db_session):
     assert alert.pickup_date == state.pickup_date.date()
     assert alert.expires_at.date() == (state.pickup_date + timedelta(days=1)).date()
 
+    # A repeated affirmative for the same subscription must reuse the active row.
+    state.alert_opt_in_pending = True
+    repeated_reply = await process_utterance(db_session, state, "Yes")
+    repeated_count = (await db_session.execute(
+        select(func.count()).select_from(LoadAlert).where(LoadAlert.active.is_(True))
+    )).scalar_one()
+    assert "will send a text" in repeated_reply.lower()
+    assert repeated_count == 1
+
     async def post_for(pickup_date, cargo):
         payload = LoadCreate(
             origin="Gulu", destination="Kampala", cargo=cargo, weight_tonnes=10,
