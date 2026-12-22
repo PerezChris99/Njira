@@ -1,13 +1,20 @@
 from datetime import datetime, timezone
+from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.alert import LoadAlert
 from app.models.load import Load
 from app.schemas.load import LoadCreate
-from app.services.matching_service import normalize_place
+from app.services.matching_service import currency_for_origin, normalize_place
 from app.services.sms_service import enqueue_sms, dispatch_pending_sms
 
 async def create_load(db: AsyncSession, payload: LoadCreate) -> Load:
+    expected_currency = currency_for_origin(payload.origin)
+    if expected_currency and payload.currency != expected_currency:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Loads originating in {payload.origin} must be priced in {expected_currency}.",
+        )
     load = Load(**payload.model_dump(), origin_key=normalize_place(payload.origin),
                 destination_key=normalize_place(payload.destination), status="open")
     db.add(load)

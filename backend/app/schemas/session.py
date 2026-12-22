@@ -12,6 +12,7 @@ class SessionState(BaseModel):
     confirmed: bool = False
     offered_load_ids: list[str] = Field(default_factory=list)
     history: list[dict[str, str]] = Field(default_factory=list)
+    processed_turns: list[dict[str, str]] = Field(default_factory=list)
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     last_activity_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     alert_registered: bool = False

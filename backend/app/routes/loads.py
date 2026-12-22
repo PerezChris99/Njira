@@ -1,7 +1,10 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import require_admin
 from app.db import get_db
+from app.models.reservation import Reservation
 from app.schemas.load import LoadCreate, LoadPage, LoadRead
 from app.services.load_service import create_load, get_load, list_loads
 
@@ -30,9 +33,19 @@ async def confirm_load(load_id: str, db: AsyncSession = Depends(get_db)):
     load = await get_load(db, load_id)
     if not load:
         raise HTTPException(status_code=404, detail="Load not found")
+    if load.status == "confirmed":
+        return load
     if load.status != "reserved":
         raise HTTPException(status_code=409, detail="Only reserved loads can be confirmed")
-    load.status = "confirmed"
-    await db.commit()
+    async with db.begin():
+        reservation = (await db.execute(
+            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+        )).scalar_one_or_none()
+        if reservation is None:
+            raise HTTPException(status_code=409, detail="Reservation record is missing")
+        if load.status == "reserved":
+            load.status = "confirmed"
+            reservation.status = "confirmed"
+            reservation.confirmed_at = datetime.now(timezone.utc)
     await db.refresh(load)
     return load

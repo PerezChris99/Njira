@@ -11,3 +11,7 @@ def test_confirmation_intents_are_explicit():
     assert _affirmative("Yes, book it")
     assert _negative("No thanks, try another")
     assert not _affirmative("Maybe later")
+
+def test_negated_confirmation_does_not_reserve():
+    assert not _affirmative("Don't book it")
+    assert not _affirmative("No, do not reserve this load")

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -11,7 +11,7 @@ class LoadCreate(BaseModel):
     pickup_date: datetime
     price: Decimal = Field(gt=0, le=100000000000)
     currency: str = Field(default="UGX", min_length=3, max_length=3)
-    shipper_phone: str = Field(min_length=8, max_length=20)
+    shipper_phone: str = Field(min_length=9, max_length=20)
     shipper_name: str | None = Field(default=None, max_length=160)
     notes: str | None = Field(default=None, max_length=2000)
 
@@ -19,16 +19,25 @@ class LoadCreate(BaseModel):
     @classmethod
     def valid_phone(cls, value: str) -> str:
         cleaned = re.sub(r"[\s()-]", "", value)
-        if not re.fullmatch(r"\+?[1-9]\d{7,14}", cleaned):
-            raise ValueError("Use an international phone number, e.g. +256...")
+        if not re.fullmatch(r"\+[1-9]\d{7,14}", cleaned):
+            raise ValueError("Use an international E.164 phone number, e.g. +256...")
         return cleaned
 
     @field_validator("currency")
     @classmethod
     def currency_code(cls, value: str) -> str:
         value = value.upper()
-        if not value.isalpha():
-            raise ValueError("Currency must be a 3-letter code")
+        if not value.isascii() or not value.isalpha():
+            raise ValueError("Currency must be a 3-letter ASCII code")
+        return value
+
+    @field_validator("pickup_date")
+    @classmethod
+    def aware_future_pickup(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Pickup date must include a timezone offset")
+        if value.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+            raise ValueError("Pickup date must be in the future")
         return value
 
 class LoadRead(BaseModel):

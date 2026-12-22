@@ -1,5 +1,7 @@
+import hashlib
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.config import get_settings
 from app.db import SessionLocal
@@ -14,6 +16,8 @@ from app.redis_client import get_redis
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["twilio"])
 settings = get_settings()
+REPLAY_WINDOW_SECONDS = 15
+MAX_CACHED_TURNS = 10
 
 async def allow_socket(websocket: WebSocket) -> bool:
     key = f"ws-rate:{websocket.client.host if websocket.client else 'unknown'}"
@@ -25,6 +29,23 @@ async def allow_socket(websocket: WebSocket) -> bool:
         return count <= settings.rate_limit_per_minute
     except Exception:
         return settings.is_development
+
+def _cached_reply(state: SessionState, fingerprint: str, now: datetime) -> str | None:
+    cutoff = now - timedelta(seconds=REPLAY_WINDOW_SECONDS)
+    retained = []
+    cached = None
+    for item in state.processed_turns:
+        try:
+            processed_at = datetime.fromisoformat(item["processed_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if processed_at.tzinfo is None or processed_at < cutoff:
+            continue
+        retained.append(item)
+        if item.get("fingerprint") == fingerprint:
+            cached = item.get("response")
+    state.processed_turns = retained[-MAX_CACHED_TURNS:]
+    return cached
 
 @router.websocket("/ws")
 async def conversation_relay(websocket: WebSocket):
@@ -44,6 +65,8 @@ async def conversation_relay(websocket: WebSocket):
                 message = json.loads(raw)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(message, dict):
+                continue
             message_type = message.get("type")
             if message_type == "setup":
                 call_sid = str(message.get("callSid", ""))
@@ -61,9 +84,7 @@ async def conversation_relay(websocket: WebSocket):
                 except Exception:
                     redis_ready = False
                     await websocket.send_text(json.dumps({
-                        "type":"text",
-                        "token":"Njira is temporarily unavailable. Please try your call again shortly.",
-                        "last":True,
+                        "type":"text","token":"Njira is temporarily unavailable. Please try your call again shortly.","last":True
                     }))
                 try:
                     async with SessionLocal() as db:
@@ -71,7 +92,7 @@ async def conversation_relay(websocket: WebSocket):
                 except Exception:
                     logger.exception("Could not persist call setup for call %s", call_sid)
                 continue
-            if message_type == "prompt" and message.get("last", True):
+            if message_type == "prompt" and message.get("last") is True:
                 if not call_sid:
                     continue
                 if not redis_ready:
@@ -85,9 +106,22 @@ async def conversation_relay(websocket: WebSocket):
                 state = await get_session(call_sid)
                 if not state:
                     state = SessionState(call_sid=call_sid, caller_phone=str(message.get("from", "unknown")))
+                fingerprint = hashlib.sha256(prompt.casefold().encode("utf-8")).hexdigest()
+                now = datetime.now(timezone.utc)
+                cached = _cached_reply(state, fingerprint, now)
+                if cached is not None:
+                    await save_session(state)
+                    await websocket.send_text(json.dumps({"type":"text","token":cached,"last":True}))
+                    continue
                 try:
                     async with SessionLocal() as db:
                         reply = await process_utterance(db, state, prompt)
+                    state.processed_turns.append({
+                        "fingerprint": fingerprint,
+                        "response": reply,
+                        "processed_at": now.isoformat(),
+                    })
+                    state.processed_turns = state.processed_turns[-MAX_CACHED_TURNS:]
                     await save_session(state)
                 except Exception:
                     logger.exception("Call turn failed for call %s", call_sid)
@@ -101,8 +135,6 @@ async def conversation_relay(websocket: WebSocket):
                     except Exception:
                         logger.exception("Unable to queue recovery SMS for call %s", call_sid)
                 await websocket.send_text(json.dumps({"type":"text","token":reply,"last":True}))
-            # A relay disconnect is not assumed to be the end of a call; applicationReconnect
-            # is enabled and the signed Connect action finalizes the session when the call ends.
     except WebSocketDisconnect:
         logger.info("ConversationRelay disconnected for call %s", call_sid or "unknown")
     except Exception:

@@ -13,11 +13,25 @@ PLACE_ALIASES = {
     "kisumu": "kisumu", "nakuru": "nakuru", "thika": "thika", "malaba": "malaba",
     "busia": "busia", "kigali": "kigali", "kigoma": "kigoma", "dar es salaam": "dar es salaam",
 }
+PLACE_CURRENCIES = {
+    **{place: "UGX" for place in (
+        "kampala", "gulu", "mbale", "mbarara", "jinja", "lira", "fort portal", "arua",
+        "mukono", "masaka", "entebbe"
+    )},
+    **{place: "KES" for place in (
+        "mombasa", "nairobi", "eldoret", "kisumu", "nakuru", "thika", "malaba", "busia"
+    )},
+    "kigali": "RWF",
+    **{place: "TZS" for place in ("kigoma", "dar es salaam")},
+}
 
 def normalize_place(value: str) -> str:
     normalized = re.sub(r"[^a-z0-9 ]", " ", value.lower())
     normalized = " ".join(normalized.split())
     return PLACE_ALIASES.get(normalized, normalized)
+
+def currency_for_origin(value: str) -> str | None:
+    return PLACE_CURRENCIES.get(normalize_place(value))
 
 async def find_best_load(db: AsyncSession, origin: str, destination: str, capacity_tonnes: float,
                          pickup_date: datetime, excluded_ids: list[str] | None = None) -> Load | None:

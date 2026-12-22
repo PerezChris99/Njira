@@ -1,15 +1,15 @@
 from datetime import datetime
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, CreatedAtMixin, IdMixin
 
 class Call(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "calls"
-    call_sid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    call_sid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     caller_phone: Mapped[str] = mapped_column(String(20), nullable=False)
     origin: Mapped[str | None] = mapped_column(String(120))
     destination: Mapped[str | None] = mapped_column(String(120))
-    capacity_tonnes: Mapped[float | None] = mapped_column()
+    capacity_tonnes: Mapped[float | None] = mapped_column(Float())
     pickup_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     matched_load_id: Mapped[str | None] = mapped_column(String(36))
     outcome: Mapped[str] = mapped_column(String(24), default="in_progress", nullable=False)

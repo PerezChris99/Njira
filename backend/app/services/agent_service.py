@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 from google import genai
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.alert import LoadAlert
@@ -74,7 +75,7 @@ async def extract_slots(text: str) -> dict:
                 if isinstance(value, str) and normalize_place(value) in PLACE_ALIASES.values():
                     extracted[key] = normalize_place(value)
             capacity = candidate.get("capacity_tonnes")
-            if isinstance(capacity, (int, float)) and 0 < float(capacity) <= 100:
+            if isinstance(capacity, (int,float)) and 0 < float(capacity) <= 100:
                 extracted["capacity_tonnes"] = float(capacity)
             date_value = candidate.get("pickup_date")
             if isinstance(date_value, str) and re.fullmatch(r"20\d{2}-\d{2}-\d{2}", date_value):
@@ -87,10 +88,12 @@ async def extract_slots(text: str) -> dict:
     return extracted
 
 def _affirmative(text: str) -> bool:
-    return bool(re.search(r"\b(book it|book|yes|confirm|take it|reserve it)\b", text.lower()))
+    if re.search(r"\b(no|not|don't|dont|do not|never|can't|cannot)\b", text.lower()):
+        return False
+    return bool(re.search(r"\b(yes|yeah|correct|book it|book|confirm|take it|reserve it)\b", text.lower()))
 
 def _negative(text: str) -> bool:
-    return bool(re.search(r"\b(no|no thanks|decline|not this|another|next one)\b", text.lower()))
+    return bool(re.search(r"\b(no|no thanks|decline|not this|don't|dont|do not|another|next one)\b", text.lower()))
 
 def _missing_question(state: SessionState) -> str:
     if not state.origin: return "Where are you empty?"
@@ -102,21 +105,23 @@ def _missing_question(state: SessionState) -> str:
 async def process_utterance(db: AsyncSession, state: SessionState, text: str) -> str:
     state.history.append({"role":"driver","text":text[:500]})
     state.history = state.history[-20:]
-    if state.selected_load_id and _affirmative(text):
-        reservation = await reserve_load(db, state.selected_load_id, state.call_sid, state.caller_phone)
-        if reservation:
-            state.confirmed = True
-            await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
-                              capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
-                              matched_load_id=state.selected_load_id, outcome="reserved")
-            return "Reserved. I'm sending the load details to your phone and notifying the shipper now. Thank you for using Njira."
-        state.offered_load_ids.append(state.selected_load_id)
-        state.selected_load_id = None
-        return await _find_and_offer(db, state, "That load has just been taken. Let me check the next available load.")
-    if state.selected_load_id and _negative(text):
-        state.offered_load_ids.append(state.selected_load_id)
-        state.selected_load_id = None
-        return await _find_and_offer(db, state, "No problem. Let me check another load.")
+    if state.selected_load_id:
+        if _affirmative(text):
+            reservation = await reserve_load(db, state.selected_load_id, state.call_sid, state.caller_phone)
+            if reservation:
+                state.confirmed = True
+                await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
+                                  capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
+                                  matched_load_id=state.selected_load_id, outcome="reserved")
+                return "Reserved. I'm sending the load details to your phone and notifying the shipper now. Thank you for using Njira."
+            state.offered_load_ids.append(state.selected_load_id)
+            state.selected_load_id = None
+            return await _find_and_offer(db, state, "That load has just been taken. Let me check the next available load.")
+        if _negative(text):
+            state.offered_load_ids.append(state.selected_load_id)
+            state.selected_load_id = None
+            return await _find_and_offer(db, state, "No problem. Let me check another load.")
+        return "Would you like me to reserve that load? Please say yes to book it or no to hear another option."
     slots = await extract_slots(text)
     for key in ("origin", "destination"):
         value = slots.get(key)
@@ -141,10 +146,21 @@ async def _find_and_offer(db: AsyncSession, state: SessionState, preface: str = 
                                 state.offered_load_ids)
     if not load:
         if not state.alert_registered and state.origin and state.destination and state.capacity_tonnes and state.caller_phone != "unknown":
-            db.add(LoadAlert(phone=state.caller_phone, origin_key=normalize_place(state.origin),
-                             destination_key=normalize_place(state.destination),
-                             max_weight_tonnes=Decimal(str(state.capacity_tonnes))))
-            await db.commit()
+            now = datetime.now(EAT)
+            existing = (await db.execute(select(LoadAlert).where(
+                LoadAlert.phone == state.caller_phone,
+                LoadAlert.origin_key == normalize_place(state.origin),
+                LoadAlert.destination_key == normalize_place(state.destination),
+                LoadAlert.max_weight_tonnes == Decimal(str(state.capacity_tonnes)),
+                LoadAlert.active.is_(True),
+                (LoadAlert.expires_at.is_(None)) | (LoadAlert.expires_at > now),
+            ))).scalar_one_or_none()
+            if existing is None:
+                db.add(LoadAlert(phone=state.caller_phone, origin_key=normalize_place(state.origin),
+                                 destination_key=normalize_place(state.destination),
+                                 max_weight_tonnes=Decimal(str(state.capacity_tonnes)),
+                                 expires_at=now + timedelta(days=30)))
+                await db.commit()
             state.alert_registered = True
         await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
                           capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date, outcome="no_match")
