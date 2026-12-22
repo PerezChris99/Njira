@@ -11,6 +11,17 @@ from app.services.state_service import delete_session
 
 router = APIRouter(tags=["twilio callbacks"])
 
+
+def duration_ms_from_form(form: dict) -> int | None:
+    """Normalize Twilio completion duration values to milliseconds."""
+    raw_duration = form.get("SessionDuration") or form.get("CallDuration")
+    try:
+        seconds = int(raw_duration)
+    except (TypeError, ValueError):
+        return None
+    return seconds * 1000 if seconds >= 0 else None
+
+
 @router.post("/twiml/complete")
 async def voice_complete(request: Request):
     form = dict(await request.form())
@@ -19,11 +30,7 @@ async def voice_complete(request: Request):
     if call_sid:
         # ConversationRelay's <Connect action> callback reports SessionDuration;
         # retain CallDuration as a fallback for ordinary Voice completion payloads.
-        duration = form.get("SessionDuration") or form.get("CallDuration")
-        try:
-            duration_ms = int(duration) * 1000 if duration is not None else None
-        except (TypeError, ValueError):
-            duration_ms = None
+        duration_ms = duration_ms_from_form(form)
         async with SessionLocal() as db:
             call = (await db.execute(select(Call).where(Call.call_sid == call_sid))).scalar_one_or_none()
             if call:
