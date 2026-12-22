@@ -3,7 +3,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 import pytest
 from app.models.load import Load
-from app.services.matching_service import find_best_load, normalize_place
+from app.services.matching_service import find_best_load, normalize_place, currency_for_origin
 
 EAT = ZoneInfo("Africa/Kampala")
 
@@ -13,13 +13,16 @@ async def test_matching_returns_highest_price_with_capacity_and_route(db_session
     db_session.add_all([
         Load(origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
              cargo="maize", weight_tonnes=Decimal("12"), pickup_date=pickup,
-             price=Decimal("45000"), currency="UGX", shipper_phone="+256700000001", status="open"),
+             price=Decimal("45000"), currency="UGX", shipper_phone="+256700000001",
+             shipper_sms_consent=True, status="open"),
         Load(origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
              cargo="grain", weight_tonnes=Decimal("25"), pickup_date=pickup,
-             price=Decimal("90000"), currency="UGX", shipper_phone="+256700000002", status="open"),
+             price=Decimal("90000"), currency="UGX", shipper_phone="+256700000002",
+             shipper_sms_consent=True, status="open"),
         Load(origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
              cargo="coffee", weight_tonnes=Decimal("10"), pickup_date=pickup,
-             price=Decimal("40000"), currency="UGX", shipper_phone="+256700000003", status="open"),
+             price=Decimal("40000"), currency="UGX", shipper_phone="+256700000003",
+             shipper_sms_consent=True, status="open"),
     ])
     await db_session.commit()
     result = await find_best_load(db_session, "Gulu", "Kampala", 15, pickup)
@@ -28,11 +31,17 @@ async def test_matching_returns_highest_price_with_capacity_and_route(db_session
     assert normalize_place(" GULU ") == "gulu"
 
 @pytest.mark.asyncio
-async def test_matching_excludes_declined_and_reserved_rows(db_session):
+async def test_matching_excludes_load_without_shipper_sms_consent(db_session):
     pickup = (datetime.now(EAT) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
     load = Load(origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
                 cargo="maize", weight_tonnes=Decimal("10"), pickup_date=pickup, price=Decimal("100"),
-                currency="UGX", shipper_phone="+256700000001", status="reserved")
+                currency="UGX", shipper_phone="+256700000001", shipper_sms_consent=False, status="open")
     db_session.add(load)
     await db_session.commit()
     assert await find_best_load(db_session, "Gulu", "Kampala", 15, pickup) is None
+
+def test_currency_is_aligned_to_origin_market():
+    assert currency_for_origin("Kampala") == "UGX"
+    assert currency_for_origin("Mombasa") == "KES"
+    assert currency_for_origin("Kigali") == "RWF"
+    assert currency_for_origin("Kigoma") == "TZS"

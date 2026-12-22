@@ -24,8 +24,7 @@ async def allow_socket(websocket: WebSocket) -> bool:
     try:
         redis = await get_redis()
         count = await redis.incr(key)
-        if count == 1:
-            await redis.expire(key, 60)
+        if count == 1: await redis.expire(key, 60)
         return count <= settings.rate_limit_per_minute
     except Exception:
         return settings.is_development
@@ -35,22 +34,21 @@ def _cached_reply(state: SessionState, fingerprint: str, now: datetime) -> str |
     retained = []
     cached = None
     for item in state.processed_turns:
-        try:
-            processed_at = datetime.fromisoformat(item["processed_at"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if processed_at.tzinfo is None or processed_at < cutoff:
-            continue
+        try: processed_at = datetime.fromisoformat(item["processed_at"])
+        except (KeyError, TypeError, ValueError): continue
+        if processed_at.tzinfo is None or processed_at < cutoff: continue
         retained.append(item)
-        if item.get("fingerprint") == fingerprint:
-            cached = item.get("response")
+        if item.get("fingerprint") == fingerprint: cached = item.get("response")
     state.processed_turns = retained[-MAX_CACHED_TURNS:]
     return cached
 
 @router.websocket("/ws")
 async def conversation_relay(websocket: WebSocket):
-    if not await allow_socket(websocket) or not validate_websocket(websocket):
+    if not validate_websocket(websocket):
         await websocket.close(code=1008, reason="Connection not authorized")
+        return
+    if not await allow_socket(websocket):
+        await websocket.close(code=1008, reason="Connection rate limit exceeded")
         return
     await websocket.accept()
     call_sid = None
@@ -61,25 +59,20 @@ async def conversation_relay(websocket: WebSocket):
             if len(raw) > 12000:
                 await websocket.send_text(json.dumps({"type":"text","token":"Please keep your request brief.","last":True}))
                 continue
-            try:
-                message = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(message, dict):
-                continue
+            try: message = json.loads(raw)
+            except json.JSONDecodeError: continue
+            if not isinstance(message, dict): continue
             message_type = message.get("type")
             if message_type == "setup":
                 call_sid = str(message.get("callSid", ""))
-                if not call_sid or len(call_sid) > 64:
+                if not call_sid or len(call_sid) > 64 or not call_sid.startswith("CA"):
                     await websocket.close(code=1008, reason="Missing or invalid call SID")
                     return
                 caller = str(message.get("from", ""))
                 try:
                     state = await get_session(call_sid)
-                    if state is None:
-                        state = SessionState(call_sid=call_sid, caller_phone=caller or "unknown")
-                    elif caller and state.caller_phone == "unknown":
-                        state.caller_phone = caller
+                    if state is None: state = SessionState(call_sid=call_sid, caller_phone=caller or "unknown")
+                    elif caller and state.caller_phone == "unknown": state.caller_phone = caller
                     await save_session(state)
                 except Exception:
                     redis_ready = False
@@ -93,19 +86,16 @@ async def conversation_relay(websocket: WebSocket):
                     logger.exception("Could not persist call setup for call %s", call_sid)
                 continue
             if message_type == "prompt" and message.get("last") is True:
-                if not call_sid:
-                    continue
+                if not call_sid: continue
                 if not redis_ready:
                     await websocket.send_text(json.dumps({
                         "type":"text","token":"I still cannot reach the booking service. Please call again later.","last":True
                     }))
                     continue
                 prompt = str(message.get("voicePrompt", "")).strip()
-                if not prompt:
-                    continue
+                if not prompt: continue
                 state = await get_session(call_sid)
-                if not state:
-                    state = SessionState(call_sid=call_sid, caller_phone=str(message.get("from", "unknown")))
+                if not state: state = SessionState(call_sid=call_sid, caller_phone=str(message.get("from", "unknown")))
                 fingerprint = hashlib.sha256(prompt.casefold().encode("utf-8")).hexdigest()
                 now = datetime.now(timezone.utc)
                 cached = _cached_reply(state, fingerprint, now)
@@ -117,9 +107,7 @@ async def conversation_relay(websocket: WebSocket):
                     async with SessionLocal() as db:
                         reply = await process_utterance(db, state, prompt)
                     state.processed_turns.append({
-                        "fingerprint": fingerprint,
-                        "response": reply,
-                        "processed_at": now.isoformat(),
+                        "fingerprint":fingerprint,"response":reply,"processed_at":now.isoformat()
                     })
                     state.processed_turns = state.processed_turns[-MAX_CACHED_TURNS:]
                     await save_session(state)
@@ -139,7 +127,5 @@ async def conversation_relay(websocket: WebSocket):
         logger.info("ConversationRelay disconnected for call %s", call_sid or "unknown")
     except Exception:
         logger.exception("ConversationRelay socket error for call %s", call_sid or "unknown")
-        try:
-            await websocket.close(code=1011)
-        except RuntimeError:
-            pass
+        try: await websocket.close(code=1011)
+        except RuntimeError: pass

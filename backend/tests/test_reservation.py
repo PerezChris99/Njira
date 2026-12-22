@@ -12,7 +12,7 @@ async def test_load_can_only_be_reserved_once_and_replay_is_idempotent(db_sessio
     pickup = (datetime.now(EAT) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
     load = Load(origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
                 cargo="maize", weight_tonnes=Decimal("10"), pickup_date=pickup, price=Decimal("45000"),
-                currency="UGX", shipper_phone="+256700000001", status="open")
+                currency="UGX", shipper_phone="+256700000001", shipper_sms_consent=True, status="open")
     db_session.add(load)
     await db_session.commit()
     first = await reserve_load(db_session, load.id, "CA-test-1", "+256700000002")

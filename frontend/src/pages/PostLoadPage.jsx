@@ -9,6 +9,7 @@ const originCurrency = {
   mombasa:"KES", nairobi:"KES", eldoret:"KES", kisumu:"KES", nakuru:"KES",
   thika:"KES", malaba:"KES", busia:"KES", kigali:"RWF", kigoma:"TZS", "dar es salaam":"TZS",
 };
+const eatDate = () => new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 const initial = { origin:"", destination:"", cargo:"", weight_tonnes:"", pickup_date:"",
   pickup_time:"08:00", price:"", currency:"UGX", shipper_phone:"", shipper_name:"",
   notes:"", shipper_sms_consent:false };
@@ -23,9 +24,9 @@ export default function PostLoadPage() {
     const { name, value, type, checked } = event.target;
     setForm((current) => ({
       ...current,
-      [name]: type === "checkbox" ? checked : value,
+      [name]:type === "checkbox" ? checked : value,
       ...(name === "origin" && originCurrency[value.trim().toLowerCase()]
-        ? { currency: originCurrency[value.trim().toLowerCase()] } : {}),
+        ? { currency:originCurrency[value.trim().toLowerCase()] } : {}),
     }));
   };
 
@@ -33,13 +34,11 @@ export default function PostLoadPage() {
     event.preventDefault();
     setBusy(true); setError("");
     try {
-      const pickup = new Date(`${form.pickup_date}T${form.pickup_time}:00`);
+      const pickup = new Date(`${form.pickup_date}T${form.pickup_time}:00+03:00`);
       if (Number.isNaN(pickup.getTime()) || pickup.getTime() <= Date.now()) {
-        throw new Error("Choose a future pickup date and time.");
+        throw new Error("Choose a future pickup date and time in East Africa Time.");
       }
-      if (!form.shipper_sms_consent) {
-        throw new Error("Confirm that you are authorized to receive operational SMS updates at this number.");
-      }
+      if (!form.shipper_sms_consent) throw new Error("Shipper SMS consent is required.");
       await api.post("/api/loads", {
         origin:form.origin.trim(), destination:form.destination.trim(), cargo:form.cargo.trim(),
         weight_tonnes:Number(form.weight_tonnes), pickup_date:pickup.toISOString(),
@@ -59,12 +58,12 @@ export default function PostLoadPage() {
       <div><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Marketplace supply</p><h1 className="font-display mt-1 text-3xl font-extrabold">Post a load</h1><p className="mt-2 text-sm text-muted">This load becomes searchable by the Njira voice agent after it is saved.</p></div>
       <form onSubmit={submit} className="surface space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="label" htmlFor="origin">Pickup town</label><input className="field" id="origin" name="origin" required minLength="2" maxLength="120" value={form.origin} onChange={update} placeholder="Gulu" /></div>
-          <div><label className="label" htmlFor="destination">Destination town</label><input className="field" id="destination" name="destination" required minLength="2" maxLength="120" value={form.destination} onChange={update} placeholder="Kampala" /></div>
+          <div><label className="label" htmlFor="origin">Pickup town (supported corridors)</label><input className="field" id="origin" name="origin" required minLength="2" maxLength="120" list="towns" value={form.origin} onChange={update} placeholder="Gulu" /><TownList /></div>
+          <div><label className="label" htmlFor="destination">Destination town (supported corridors)</label><input className="field" id="destination" name="destination" required minLength="2" maxLength="120" list="towns" value={form.destination} onChange={update} placeholder="Kampala" /></div>
           <div><label className="label" htmlFor="cargo">Cargo</label><input className="field" id="cargo" name="cargo" required maxLength="160" value={form.cargo} onChange={update} placeholder="Maize" /></div>
           <div><label className="label" htmlFor="weight_tonnes">Weight (tonnes)</label><input className="field" id="weight_tonnes" name="weight_tonnes" type="number" min="0.01" max="100" step="0.01" required value={form.weight_tonnes} onChange={update} placeholder="12" /></div>
-          <div><label className="label" htmlFor="pickup_date">Pickup date</label><input className="field" id="pickup_date" name="pickup_date" type="date" required min={new Date().toISOString().slice(0,10)} value={form.pickup_date} onChange={update} /></div>
-          <div><label className="label" htmlFor="pickup_time">Pickup time (your local time)</label><input className="field" id="pickup_time" name="pickup_time" type="time" required value={form.pickup_time} onChange={update} /></div>
+          <div><label className="label" htmlFor="pickup_date">Pickup date</label><input className="field" id="pickup_date" name="pickup_date" type="date" required min={eatDate()} value={form.pickup_date} onChange={update} /></div>
+          <div><label className="label" htmlFor="pickup_time">Pickup time (East Africa Time, UTC+3)</label><input className="field" id="pickup_time" name="pickup_time" type="time" required value={form.pickup_time} onChange={update} /></div>
           <div><label className="label" htmlFor="price">Offered price</label><input className="field" id="price" name="price" type="number" min="1" step="0.01" required value={form.price} onChange={update} placeholder="45000" /></div>
           <div><label className="label" htmlFor="currency">Price currency (determined by origin)</label><select className="field" id="currency" name="currency" value={form.currency} onChange={update}><option value="UGX">UGX — Uganda shilling</option><option value="KES">KES — Kenya shilling</option><option value="RWF">RWF — Rwanda franc</option><option value="TZS">TZS — Tanzania shilling</option></select></div>
           <div><label className="label" htmlFor="shipper_name">Shipper name</label><input className="field" id="shipper_name" name="shipper_name" maxLength="160" value={form.shipper_name} onChange={update} placeholder="Company or contact" /></div>
@@ -80,4 +79,9 @@ export default function PostLoadPage() {
       </form>
     </div>
   );
+}
+
+function TownList() {
+  const towns = ["Gulu","Kampala","Mbale","Mbarara","Jinja","Lira","Fort Portal","Arua","Mukono","Masaka","Entebbe","Mombasa","Nairobi","Eldoret","Kisumu","Nakuru","Thika","Malaba","Busia","Kigali","Kigoma","Dar es Salaam"];
+  return <datalist id="towns">{towns.map((town) => <option key={town} value={town} />)}</datalist>;
 }

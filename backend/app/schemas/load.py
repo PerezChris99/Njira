@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.services.matching_service import PLACE_ALIASES, normalize_place
 
 class LoadCreate(BaseModel):
     origin: str = Field(min_length=2, max_length=120)
@@ -15,6 +16,13 @@ class LoadCreate(BaseModel):
     shipper_name: str | None = Field(default=None, max_length=160)
     shipper_sms_consent: bool
     notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("origin", "destination")
+    @classmethod
+    def supported_market_town(cls, value: str) -> str:
+        if normalize_place(value) not in PLACE_ALIASES.values():
+            raise ValueError("This first release supports only the towns listed in Njira's corridor coverage.")
+        return value.strip()
 
     @field_validator("shipper_phone")
     @classmethod

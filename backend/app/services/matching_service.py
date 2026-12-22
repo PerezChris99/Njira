@@ -40,7 +40,9 @@ async def find_best_load(db: AsyncSession, origin: str, destination: str, capaci
     end = start + timedelta(days=1)
     statement = (
         select(Load).where(
-            Load.status == "open", Load.origin_key == origin_key,
+            Load.status == "open",
+            Load.shipper_sms_consent.is_(True),
+            Load.origin_key == origin_key,
             Load.destination_key == destination_key,
             Load.weight_tonnes <= Decimal(str(capacity_tonnes)),
             Load.pickup_date >= start, Load.pickup_date < end,

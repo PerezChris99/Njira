@@ -72,13 +72,13 @@ async def extract_slots(text: str) -> dict:
         if isinstance(candidate, dict):
             for key in ("origin", "destination"):
                 value = candidate.get(key)
-                if isinstance(value, str) and normalize_place(value) in PLACE_ALIASES.values():
+                if key not in extracted and isinstance(value, str) and normalize_place(value) in PLACE_ALIASES.values():
                     extracted[key] = normalize_place(value)
             capacity = candidate.get("capacity_tonnes")
-            if isinstance(capacity, (int,float)) and 0 < float(capacity) <= 100:
+            if "capacity_tonnes" not in extracted and isinstance(capacity, (int,float)) and 0 < float(capacity) <= 100:
                 extracted["capacity_tonnes"] = float(capacity)
             date_value = candidate.get("pickup_date")
-            if isinstance(date_value, str) and re.fullmatch(r"20\d{2}-\d{2}-\d{2}", date_value):
+            if "pickup_date" not in extracted and isinstance(date_value, str) and re.fullmatch(r"20\d{2}-\d{2}-\d{2}", date_value):
                 extracted["pickup_date"] = date_value
     except Exception:
         logger.info("Gemini extraction unavailable or timed out; deterministic extraction used")
