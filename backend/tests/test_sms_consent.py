@@ -83,3 +83,25 @@ async def test_invalid_number_and_unknown_keywords_are_ignored(db_session):
     assert await apply_sms_keyword(db_session, "+256700000012", "HELLO") == "ignored"
     await db_session.commit()
     assert await db_session.get(SmsOptOut, "+256700000012") is None
+
+
+@pytest.mark.asyncio
+async def test_stop_does_not_relabel_provider_known_failed_message(db_session):
+    phone = "+256700000013"
+    row = SmsLog(
+        to_phone=phone,
+        body="already submitted",
+        idempotency_key="provider-failed-before-stop",
+        status="failed",
+        twilio_sid="SM" + ("1" * 32),
+        attempts=1,
+    )
+    db_session.add(row)
+    await db_session.commit()
+
+    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    await db_session.commit()
+
+    await db_session.refresh(row)
+    assert row.status == "failed"
+    assert row.twilio_sid == "SM" + ("1" * 32)
