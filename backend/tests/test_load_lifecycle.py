@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -11,7 +11,7 @@ from app.models.reservation import Reservation
 from app.models.sms import SmsLog
 from app.schemas.load import LoadCreate
 from app.services import sms_service
-from app.services.load_service import cancel_load, create_load
+from app.services.load_service import cancel_load, create_load, list_loads
 from app.services.reservation_service import reserve_load
 
 EAT = ZoneInfo("Africa/Kampala")
@@ -104,3 +104,45 @@ async def test_cancelling_open_load_is_idempotent_and_sends_no_sms(db_session):
     stored = await db_session.get(Load, load.id)
     assert stored.status == "cancelled"
     assert count == 0
+
+
+
+@pytest.mark.asyncio
+async def test_open_listing_is_marked_expired_after_pickup_time(db_session):
+    expired = Load(
+        origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
+        cargo="expired cargo", weight_tonnes=Decimal("10"),
+        pickup_date=datetime.now(timezone.utc) - timedelta(days=1),
+        price=Decimal("1000"), currency="UGX", shipper_phone="+256700000001",
+        shipper_sms_consent=True, status="open",
+    )
+    db_session.add(expired)
+    await db_session.commit()
+
+    rows, total = await list_loads(db_session, status="expired")
+
+    assert total == 1
+    assert rows[0].id == expired.id
+    assert rows[0].status == "expired"
+
+
+@pytest.mark.asyncio
+async def test_expired_listing_cannot_be_reserved(db_session, monkeypatch):
+    monkeypatch.setattr(sms_service.settings, "twilio_account_sid", "")
+    monkeypatch.setattr(sms_service.settings, "twilio_auth_token", "")
+    expired = Load(
+        origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
+        cargo="expired cargo", weight_tonnes=Decimal("10"),
+        pickup_date=datetime.now(timezone.utc) - timedelta(days=1),
+        price=Decimal("1000"), currency="UGX", shipper_phone="+256700000001",
+        shipper_sms_consent=True, status="open",
+    )
+    db_session.add(expired)
+    await db_session.commit()
+
+    reservation = await reserve_load(
+        db_session, expired.id, "CA-expired-booking", "+256700000002"
+    )
+
+    assert reservation is None
+    assert expired.status == "open"
