@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.config import get_settings
@@ -8,9 +9,9 @@ from app.db import SessionLocal
 from app.middleware.twilio_signature import validate_websocket
 from app.schemas.session import SessionState
 from app.services.agent_service import process_utterance
-from app.services.call_log_service import record_call_start, update_call
-from app.services.sms_service import enqueue_sms, dispatch_pending_sms
-from app.services.state_service import get_session, save_session
+from app.services.call_log_service import record_call_start
+from app.services.sms_service import enqueue_sms
+from app.services.state_service import delete_session, get_session, save_session
 from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
@@ -28,8 +29,6 @@ async def allow_socket(websocket: WebSocket) -> bool:
             await redis.expire(key, 60)
         return count <= settings.rate_limit_per_minute
     except Exception:
-        # The handshake has already been authenticated with Twilio's signature.
-        # Keep the call available if Redis is unavailable; stateful booking remains disabled.
         logger.error("Redis unavailable for WebSocket rate limiting")
         return True
 
@@ -66,7 +65,9 @@ async def conversation_relay(websocket: WebSocket):
         while True:
             raw = await websocket.receive_text()
             if len(raw) > 12000:
-                await websocket.send_text(json.dumps({"type":"text","token":"Please keep your request brief.","last":True}))
+                await websocket.send_text(json.dumps({
+                    "type":"text", "token":"Please keep your request brief.", "last":True,
+                }))
                 continue
             try:
                 message = json.loads(raw)
@@ -80,10 +81,10 @@ async def conversation_relay(websocket: WebSocket):
                 if not call_sid or len(call_sid) > 64 or not call_sid.startswith("CA"):
                     await websocket.close(code=1008, reason="Missing or invalid call SID")
                     return
-                if message.get("connectionType") == "reconnect":
-                    replay_window_end = datetime.now(timezone.utc) + timedelta(seconds=REPLAY_WINDOW_SECONDS)
-                else:
-                    replay_window_end = None
+                replay_window_end = (
+                    datetime.now(timezone.utc) + timedelta(seconds=REPLAY_WINDOW_SECONDS)
+                    if message.get("connectionType") == "reconnect" else None
+                )
                 caller = str(message.get("from", ""))
                 try:
                     state = await get_session(call_sid)
@@ -106,6 +107,7 @@ async def conversation_relay(websocket: WebSocket):
                 except Exception:
                     logger.exception("Could not persist call setup for call %s", call_sid)
                 continue
+
             if message_type == "prompt" and message.get("last") is True:
                 if not call_sid:
                     continue
@@ -125,7 +127,9 @@ async def conversation_relay(websocket: WebSocket):
                     redis_ready = False
                     logger.exception("Redis session read failed for call %s", call_sid)
                     await websocket.send_text(json.dumps({
-                        "type":"text","token":"The booking service is temporarily unavailable. Please call again later.","last":True
+                        "type":"text",
+                        "token":"The booking service is temporarily unavailable. Please call again later.",
+                        "last":True,
                     }))
                     continue
                 if not state:
@@ -143,10 +147,12 @@ async def conversation_relay(websocket: WebSocket):
                         redis_ready = False
                         logger.exception("Redis session write failed while replaying call %s", call_sid)
                         await websocket.send_text(json.dumps({
-                            "type":"text","token":"The booking service is temporarily unavailable. Please call again later.","last":True
+                            "type":"text",
+                            "token":"The booking service is temporarily unavailable. Please call again later.",
+                            "last":True,
                         }))
                         continue
-                    await websocket.send_text(json.dumps({"type":"text","token":cached,"last":True}))
+                    await websocket.send_text(json.dumps({"type":"text", "token":cached, "last":True}))
                     continue
                 try:
                     async with SessionLocal() as db:
@@ -161,15 +167,24 @@ async def conversation_relay(websocket: WebSocket):
                 except Exception:
                     logger.exception("Call turn failed for call %s", call_sid)
                     reply = "I'm having trouble checking loads. I cannot confirm a reservation right now. Please try again shortly."
-                    try:
-                        async with SessionLocal() as db:
-                            await enqueue_sms(db, state.caller_phone, reply, f"call-failure:{call_sid}")
-                            await db.commit()
-                            await dispatch_pending_sms(db)
-                            await update_call(db, call_sid, outcome="error")
-                    except Exception:
-                        logger.exception("Unable to queue recovery SMS for call %s", call_sid)
-                await websocket.send_text(json.dumps({"type":"text","token":reply,"last":True}))
+                    if re.fullmatch(r"\+[1-9]\d{7,14}", state.caller_phone or ""):
+                        try:
+                            async with SessionLocal() as db:
+                                await enqueue_sms(
+                                    db, state.caller_phone, reply, f"call-failure:{call_sid}"
+                                )
+                                await db.commit()
+                        except Exception:
+                            logger.exception("Unable to queue recovery SMS for call %s", call_sid)
+                await websocket.send_text(json.dumps({"type":"text", "token":reply, "last":True}))
+
+            elif message_type in {"end", "disconnect"}:
+                if call_sid:
+                    # The signed <Connect action> callback finalizes the call record and
+                    # removes session state when Twilio considers the parent call complete.
+                    logger.info("ConversationRelay end event received for call %s", call_sid)
+                break
+
     except WebSocketDisconnect:
         logger.info("ConversationRelay disconnected for call %s", call_sid or "unknown")
     except Exception:

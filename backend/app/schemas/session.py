@@ -11,7 +11,8 @@ class SessionState(BaseModel):
     selected_load_id: str | None = None
     confirmed: bool = False
     offered_load_ids: list[str] = Field(default_factory=list)
-    history: list[dict[str, str]] = Field(default_factory=list)
+    # Replay cache retains only a SHA-256 fingerprint and the service response,
+    # never the raw caller utterance.
     processed_turns: list[dict[str, str]] = Field(default_factory=list)
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     last_activity_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

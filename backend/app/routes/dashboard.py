@@ -6,22 +6,39 @@ from app.db import get_db
 from app.models.call import Call
 from app.models.load import Load
 from app.models.reservation import Reservation
+from app.models.sms import SmsLog
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_admin)])
 
+async def _count(db: AsyncSession, model, *conditions):
+    statement = select(func.count()).select_from(model)
+    if conditions:
+        statement = statement.where(*conditions)
+    return (await db.execute(statement)).scalar_one()
+
 @router.get("/summary")
 async def dashboard_summary(db: AsyncSession = Depends(get_db)):
-    total_loads = (await db.execute(select(func.count()).select_from(Load))).scalar_one()
-    open_loads = (await db.execute(select(func.count()).select_from(Load).where(Load.status == "open"))).scalar_one()
-    reserved_loads = (await db.execute(select(func.count()).select_from(Load).where(Load.status == "reserved"))).scalar_one()
-    confirmed_loads = (await db.execute(select(func.count()).select_from(Load).where(Load.status == "confirmed"))).scalar_one()
-    cancelled_loads = (await db.execute(select(func.count()).select_from(Load).where(Load.status == "cancelled"))).scalar_one()
-    total_calls = (await db.execute(select(func.count()).select_from(Call))).scalar_one()
-    reservations = (await db.execute(select(func.count()).select_from(Reservation))).scalar_one()
-    matched = (await db.execute(select(func.count()).select_from(Call).where(Call.outcome.in_(["matched", "reserved"])))).scalar_one()
+    total_loads = await _count(db, Load)
+    open_loads = await _count(db, Load, Load.status == "open")
+    reserved_loads = await _count(db, Load, Load.status == "reserved")
+    confirmed_loads = await _count(db, Load, Load.status == "confirmed")
+    cancelled_loads = await _count(db, Load, Load.status == "cancelled")
+    total_calls = await _count(db, Call)
+    reservations = await _count(db, Reservation)
+    matched = await _count(db, Call, Call.outcome.in_(["matched", "reserved"]))
+    sms_pending = await _count(db, SmsLog, SmsLog.status.in_(["pending", "sending", "queued", "accepted"]))
+    sms_failed = await _count(db, SmsLog, SmsLog.status.in_(["failed", "undelivered", "uncertain"]))
+    sms_delivered = await _count(db, SmsLog, SmsLog.status.in_(["delivered", "read"]))
     return {
-        "loads_total": total_loads, "loads_open": open_loads, "loads_reserved": reserved_loads,
-        "loads_confirmed": confirmed_loads, "loads_cancelled": cancelled_loads,
-        "calls_total": total_calls, "reservations_total": reservations,
-        "match_rate": round((matched / total_calls) * 100, 1) if total_calls else 0,
+        "loads_total":total_loads,
+        "loads_open":open_loads,
+        "loads_reserved":reserved_loads,
+        "loads_confirmed":confirmed_loads,
+        "loads_cancelled":cancelled_loads,
+        "calls_total":total_calls,
+        "reservations_total":reservations,
+        "match_rate":round((matched / total_calls) * 100, 1) if total_calls else 0,
+        "sms_pending":sms_pending,
+        "sms_failed":sms_failed,
+        "sms_delivered":sms_delivered,
     }

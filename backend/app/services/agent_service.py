@@ -19,10 +19,12 @@ from app.services.reservation_service import reserve_load
 logger = logging.getLogger(__name__)
 settings = get_settings()
 EAT = ZoneInfo("Africa/Kampala")
-_WORD_NUMBERS = {"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,
- "ten":10,"eleven":11,"twelve":12,"thirteen":13,"fourteen":14,"fifteen":15,"sixteen":16,
- "seventeen":17,"eighteen":18,"nineteen":19,"twenty":20,"thirty":30,"forty":40,"fifty":50,
- "sixty":60,"seventy":70,"eighty":80,"ninety":90}
+_WORD_NUMBERS = {
+    "one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,
+    "ten":10,"eleven":11,"twelve":12,"thirteen":13,"fourteen":14,"fifteen":15,"sixteen":16,
+    "seventeen":17,"eighteen":18,"nineteen":19,"twenty":20,"thirty":30,"forty":40,"fifty":50,
+    "sixty":60,"seventy":70,"eighty":80,"ninety":90,
+}
 _PLACES = sorted(PLACE_ALIASES, key=len, reverse=True)
 
 def _valid_e164(phone: str) -> bool:
@@ -31,8 +33,14 @@ def _valid_e164(phone: str) -> bool:
 def _deterministic_extract(text: str) -> dict:
     raw = text.lower()
     found = {}
-    origin_match = re.search(r"\b(?:empty\s+(?:in|at)|in|at|from)\s+([a-z ]+?)(?=,|\s+(?:and|heading|going|to|tomorrow|today|tonight|with|capacity)|$)", raw)
-    destination_match = re.search(r"\b(?:heading\s+to|going\s+to|bound\s+for|to)\s+([a-z ]+?)(?=,|\s+(?:tomorrow|today|tonight|on|with|and|for)|$)", raw)
+    origin_match = re.search(
+        r"\b(?:empty\s+(?:in|at)|in|at|from)\s+([a-z ]+?)(?=,|\s+(?:and|heading|going|to|tomorrow|today|tonight|with|capacity)|$)",
+        raw,
+    )
+    destination_match = re.search(
+        r"\b(?:heading\s+to|going\s+to|bound\s+for|to)\s+([a-z ]+?)(?=,|\s+(?:tomorrow|today|tonight|on|with|and|for)|$)",
+        raw,
+    )
     if origin_match:
         value = origin_match.group(1).strip()
         found["origin"] = next((p for p in _PLACES if value == p or value.startswith(p + " ")), value)
@@ -42,7 +50,8 @@ def _deterministic_extract(text: str) -> dict:
     mentions = []
     for place in _PLACES:
         match = re.search(r"\b" + re.escape(place) + r"\b", raw)
-        if match: mentions.append((match.start(), place))
+        if match:
+            mentions.append((match.start(), place))
     mentions.sort()
     if len(mentions) >= 2:
         found.setdefault("origin", mentions[0][1])
@@ -51,7 +60,10 @@ def _deterministic_extract(text: str) -> dict:
     if numeric:
         found["capacity_tonnes"] = float(numeric.group(1))
     else:
-        words = re.search(r"\b(" + "|".join(_WORD_NUMBERS) + r")(?:[- ](" + "|".join(_WORD_NUMBERS) + r"))?\s+tonnes?\b", raw)
+        words = re.search(
+            r"\b(" + "|".join(_WORD_NUMBERS) + r")(?:[- ](" + "|".join(_WORD_NUMBERS) + r"))?\s+tonnes?\b",
+            raw,
+        )
         if words:
             found["capacity_tonnes"] = float(
                 _WORD_NUMBERS[words.group(1)] + _WORD_NUMBERS.get(words.group(2), 0)
@@ -80,11 +92,14 @@ async def extract_slots(text: str) -> dict:
     )
     client = genai.Client(api_key=settings.gemini_api_key)
     try:
-        response = await asyncio.wait_for(client.aio.models.generate_content(
-            model=settings.gemini_model,
-            contents=prompt,
-            config={"response_mime_type": "application/json"},
-        ), timeout=settings.gemini_extraction_timeout_seconds)
+        response = await asyncio.wait_for(
+            client.aio.models.generate_content(
+                model=settings.gemini_model,
+                contents=prompt,
+                config={"response_mime_type": "application/json"},
+            ),
+            timeout=settings.gemini_extraction_timeout_seconds,
+        )
         candidate = json.loads(response.text or "{}")
         if isinstance(candidate, dict):
             for key in ("origin", "destination"):
@@ -151,9 +166,7 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
     return True
 
 async def process_utterance(db: AsyncSession, state: SessionState, text: str) -> str:
-    state.history.append({"role":"driver","text":text[:500]})
-    state.history = state.history[-20:]
-
+    # Do not retain raw caller utterances in Redis or database-backed call sessions.
     if state.selected_load_id:
         if _affirmative(text):
             if not _valid_e164(state.caller_phone):
@@ -161,9 +174,11 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
             reservation = await reserve_load(db, state.selected_load_id, state.call_sid, state.caller_phone)
             if reservation:
                 state.confirmed = True
-                await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
-                                  capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
-                                  matched_load_id=state.selected_load_id, outcome="reserved")
+                await update_call(
+                    db, state.call_sid, origin=state.origin, destination=state.destination,
+                    capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
+                    matched_load_id=state.selected_load_id, outcome="reserved",
+                )
                 keys = [
                     f"reservation:{reservation.id}:driver",
                     f"reservation:{reservation.id}:shipper",
@@ -172,13 +187,19 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
                     select(SmsLog).where(SmsLog.idempotency_key.in_(keys))
                 )).scalars().all()
                 if len(queued) == 2:
-                    return ("Reserved. I have recorded your booking and queued a text to you and the shipper. "
-                            "Keep the load details, and contact the dispatcher if the texts do not arrive shortly.")
-                return ("Your load is reserved, but I could not verify both message records. "
-                        "Please contact the dispatcher before setting off.")
+                    return (
+                        "Reserved. I have recorded your booking and queued a text to you and the shipper. "
+                        "Keep the load details, and contact the dispatcher if the texts do not arrive shortly."
+                    )
+                return (
+                    "Your load is reserved, but I could not verify both message records. "
+                    "Please contact the dispatcher before setting off."
+                )
             state.offered_load_ids.append(state.selected_load_id)
             state.selected_load_id = None
-            return await _find_and_offer(db, state, "That load has just been taken. Let me check the next available load.")
+            return await _find_and_offer(
+                db, state, "That load has just been taken. Let me check the next available load."
+            )
         if _negative(text):
             state.offered_load_ids.append(state.selected_load_id)
             state.selected_load_id = None
@@ -189,13 +210,19 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
         if _affirmative(text):
             registered = await _register_alert(db, state)
             if registered:
-                return "Done. I will send a text to the number ending in " + state.caller_phone[-4:] + " when a matching load is posted."
+                return (
+                    "Done. I will send a text to the number ending in "
+                    + state.caller_phone[-4:] + " when a matching load is posted."
+                )
             state.alert_opt_in_pending = False
             return "I cannot register a text alert because caller ID is unavailable. You can call Njira again to check for a load."
         if _negative(text):
             state.alert_opt_in_pending = False
             return "No problem. I will not send you a load alert. You can call Njira again whenever you are ready."
-        return "Would you like me to text the number ending in " + state.caller_phone[-4:] + " when a matching load is posted? Please say yes or no."
+        return (
+            "Would you like me to text the number ending in " + state.caller_phone[-4:]
+            + " when a matching load is posted? Please say yes or no."
+        )
 
     slots = await extract_slots(text)
     for key in ("origin", "destination"):

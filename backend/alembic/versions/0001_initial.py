@@ -41,7 +41,6 @@ def upgrade():
         sa.UniqueConstraint("load_id", name="uq_reservations_load_id"),
         sa.UniqueConstraint("call_sid", "load_id", name="uq_reservations_call_load"),
     )
-    op.create_index("ix_reservations_load_id", "reservations", ["load_id"])
     op.create_index("ix_reservations_call_sid", "reservations", ["call_sid"])
     op.create_table(
         "calls",
@@ -55,7 +54,6 @@ def upgrade():
         sa.Column("duration_ms", sa.Integer()), sa.Column("transcript_summary", sa.Text()),
         sa.Column("ended_at", sa.DateTime(timezone=True)),
     )
-    op.create_index("ix_calls_call_sid", "calls", ["call_sid"])
     op.create_table(
         "sms_log",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -87,10 +85,8 @@ def downgrade():
     op.drop_table("load_alerts")
     op.drop_index("ix_sms_log_status", table_name="sms_log")
     op.drop_table("sms_log")
-    op.drop_index("ix_calls_call_sid", table_name="calls")
     op.drop_table("calls")
     op.drop_index("ix_reservations_call_sid", table_name="reservations")
-    op.drop_index("ix_reservations_load_id", table_name="reservations")
     op.drop_table("reservations")
     op.drop_index("ix_loads_status_weight", table_name="loads")
     op.drop_index("ix_loads_route_status_pickup", table_name="loads")
