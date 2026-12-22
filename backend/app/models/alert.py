@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Index, Numeric, String, text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Index, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin
@@ -9,6 +9,14 @@ from app.models.base import Base, CreatedAtMixin, IdMixin
 class LoadAlert(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "load_alerts"
     __table_args__ = (
+        CheckConstraint(
+            "max_weight_tonnes > 0 AND max_weight_tonnes <= 100",
+            name="ck_load_alerts_max_weight",
+        ),
+        CheckConstraint(
+            "origin_key <> destination_key",
+            name="ck_load_alerts_distinct_route",
+        ),
         Index(
             "ix_load_alerts_route_date_active",
             "origin_key",
