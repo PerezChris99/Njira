@@ -1,0 +1,71 @@
+import re
+
+from sqlalchemy import delete, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.alert import LoadAlert
+from app.models.sms import SmsLog
+from app.models.sms_opt_out import SmsOptOut
+from app.models.base import utcnow
+
+STOP_KEYWORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
+START_KEYWORDS = {"START", "UNSTOP"}
+
+
+def is_e164(phone: str) -> bool:
+    return bool(re.fullmatch(r"\+[1-9]\d{7,14}", phone or ""))
+
+
+async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
+    """Apply an idempotent inbound SMS consent command for one E.164 recipient."""
+    normalized_phone = re.sub(r"[\s()-]", "", phone or "")
+    command = (keyword or "").strip().upper()
+    if not is_e164(normalized_phone):
+        return "ignored"
+
+    if command in STOP_KEYWORDS:
+        existing = await db.get(SmsOptOut, normalized_phone)
+        if existing is None:
+            db.add(SmsOptOut(
+                phone=normalized_phone,
+                opted_out_at=utcnow(),
+                source="inbound_keyword",
+            ))
+        await db.execute(
+            update(LoadAlert)
+            .where(LoadAlert.phone == normalized_phone, LoadAlert.active.is_(True))
+            .values(active=False)
+        )
+        # Pending/retryable items are safe to cancel. A currently sending row is
+        # marked uncertain because the provider request may already be in flight.
+        await db.execute(
+            update(SmsLog)
+            .where(
+                SmsLog.to_phone == normalized_phone,
+                SmsLog.status.in_(["pending", "failed"]),
+            )
+            .values(
+                status="cancelled",
+                last_error="Recipient opted out before provider submission.",
+            )
+        )
+        await db.execute(
+            update(SmsLog)
+            .where(
+                SmsLog.to_phone == normalized_phone,
+                SmsLog.status == "sending",
+            )
+            .values(
+                status="uncertain",
+                last_error="Recipient opted out while provider submission may have been in flight; reconcile status.",
+            )
+        )
+        return "opted_out"
+
+    if command in START_KEYWORDS:
+        await db.execute(delete(SmsOptOut).where(SmsOptOut.phone == normalized_phone))
+        # START only clears the global suppression. Alert enrollment still requires
+        # a separate explicit YES during a Njira call.
+        return "opted_in"
+
+    return "ignored"

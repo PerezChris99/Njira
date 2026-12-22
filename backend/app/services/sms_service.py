@@ -5,6 +5,7 @@ from sqlalchemy import and_, case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.sms import SmsLog
+from app.models.sms_opt_out import SmsOptOut
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -52,11 +53,13 @@ async def enqueue_sms(db: AsyncSession, to_phone: str, body: str, idempotency_ke
     )).scalar_one_or_none()
     if existing:
         return existing
+    opted_out = await db.get(SmsOptOut, to_phone)
     row = SmsLog(
         to_phone=to_phone,
         body=body,
         idempotency_key=idempotency_key,
-        status="pending",
+        status="cancelled" if opted_out else "pending",
+        last_error="Recipient opted out of SMS." if opted_out else None,
     )
     db.add(row)
     await db.flush()
@@ -115,6 +118,23 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     accepted = 0
     async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as client:
         for row in rows:
+            # An inbound STOP may have arrived after this batch was claimed.
+            # Re-check consent immediately before calling the provider.
+            opted_out = (await db.execute(
+                select(SmsOptOut.phone).where(SmsOptOut.phone == row.to_phone)
+            )).scalar_one_or_none()
+            if opted_out:
+                await db.execute(
+                    update(SmsLog).where(
+                        SmsLog.id == row.id, SmsLog.status == "sending"
+                    ).values(
+                        status="cancelled",
+                        last_error="Recipient opted out before provider submission.",
+                    )
+                )
+                await db.commit()
+                continue
+
             payload = {"To": row.to_phone, "Body": row.body}
             if settings.twilio_messaging_service_sid:
                 payload["MessagingServiceSid"] = settings.twilio_messaging_service_sid

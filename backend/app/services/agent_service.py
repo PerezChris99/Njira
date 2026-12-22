@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.alert import LoadAlert
 from app.models.sms import SmsLog
+from app.models.sms_opt_out import SmsOptOut
 from app.schemas.session import SessionState
 from app.services.call_log_service import update_call
 from app.services.matching_service import PLACE_ALIASES, find_best_load, normalize_place
@@ -191,6 +192,11 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
                     select(SmsLog).where(SmsLog.idempotency_key.in_(keys))
                 )).scalars().all()
                 if len(queued) == 2:
+                    if any(row.status in {"cancelled", "undelivered"} for row in queued):
+                        return (
+                            "Your load is reserved, but SMS is disabled or rejected for one or more recipients. "
+                            "Please contact the dispatcher before departure."
+                        )
                     return (
                         "Reserved. I have recorded your booking and queued a text to you and the shipper. "
                         "Keep the load details, and contact the dispatcher if the texts do not arrive shortly."
@@ -212,6 +218,12 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
 
     if state.alert_opt_in_pending:
         if _affirmative(text):
+            if await db.get(SmsOptOut, state.caller_phone):
+                state.alert_opt_in_pending = False
+                return (
+                    "This number is opted out of SMS. Please text START to Njira first, "
+                    "then call again to request matching-load alerts."
+                )
             registered = await _register_alert(db, state)
             if registered:
                 return (

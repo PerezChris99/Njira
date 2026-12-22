@@ -4,4 +4,5 @@ from app.models.reservation import Reservation
 from app.models.call import Call
 from app.models.sms import SmsLog
 from app.models.alert import LoadAlert
-__all__ = ["Base", "Load", "Reservation", "Call", "SmsLog", "LoadAlert"]
+from app.models.sms_opt_out import SmsOptOut
+__all__ = ["Base", "Load", "Reservation", "Call", "SmsLog", "LoadAlert", "SmsOptOut"]

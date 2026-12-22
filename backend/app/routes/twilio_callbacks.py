@@ -68,3 +68,21 @@ async def sms_status(request: Request):
                         row.sent_at = datetime.now(timezone.utc)
                     await db.commit()
     return Response(status_code=204)
+
+@router.post("/twilio/sms/inbound")
+async def sms_inbound(request: Request):
+    """Persist Twilio STOP/START keywords before acknowledging the inbound webhook."""
+    form = dict(await request.form())
+    validate_webhook(request, form, request.headers.get("x-twilio-signature"))
+    phone = str(form.get("From", "")).strip()
+    # Twilio Advanced Opt-Out may provide OptOutType; Body supports standard
+    # keyword handling when Advanced Opt-Out is not configured.
+    keyword = str(form.get("OptOutType") or form.get("Body") or "").strip().upper()
+    if phone and keyword in {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "START"}:
+        from app.services.sms_consent_service import apply_sms_keyword
+
+        async with SessionLocal() as db:
+            await apply_sms_keyword(db, phone, keyword)
+            await db.commit()
+    # Twilio's Advanced Opt-Out feature handles the carrier-facing confirmation.
+    return Response(status_code=204)
