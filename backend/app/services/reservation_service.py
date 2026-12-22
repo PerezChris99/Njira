@@ -48,6 +48,7 @@ async def reserve_load(
             Load.id == load_id,
             Load.status == "open",
             Load.shipper_sms_consent.is_(True),
+            Load.pickup_date > datetime.now(timezone.utc),
         ).with_for_update(skip_locked=True))).scalar_one_or_none()
         if load is None:
             return None
