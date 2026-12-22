@@ -156,6 +156,10 @@ async def cancel_load(db: AsyncSession, load_id: str) -> Load:
             if reservation is not None:
                 if reservation.status in {"reserved", "confirmed"}:
                     reservation.status = "cancelled"
+                    # Keep STOP/START and cancellation notifications in one ordered
+                    # per-recipient consent transaction.
+                    for phone in sorted({reservation.driver_phone, load.shipper_phone}):
+                        await lock_sms_phone(db, phone)
                     await enqueue_sms(
                         db,
                         reservation.driver_phone,
