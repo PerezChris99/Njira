@@ -4,6 +4,8 @@
 - Copy `.env.example` to `.env`; replace DB password, admin secret/hash and demo shipper number.
 - Configure `PUBLIC_BASE_URL` to the public HTTPS API origin for real Twilio callbacks; leave external integrations disabled for local-only use.
 - Run `docker compose up --build`.
+- API and frontend host ports bind to `127.0.0.1` by default. Put a TLS reverse proxy on the host in front of them; do not expose the raw HTTP ports publicly. For a platform ingress that must connect to a published host port, set the appropriate `*_BIND_HOST` deliberately and rely on the platform's HTTPS ingress.
+- If a reverse proxy forwards client addresses, set `TRUSTED_PROXY_IPS` to its exact peer IPs. Njira trusts the first `X-Forwarded-For` address only when the immediate peer matches this allowlist. Ensure the proxy overwrites client-supplied forwarded headers.
 - Compose runs the one-shot `migrate` service before the API and worker start; it applies all Alembic migrations to the configured database.
 - Seed controlled demo inventory: `docker compose exec backend python -m scripts.seed_loads`.
 - Dashboard: `http://localhost:5173`; API: `http://localhost:8000`.
@@ -13,7 +15,7 @@ The frontend image is a production static build served by Nginx. The Dockerfile 
 ## Production checklist
 - Run API, PostgreSQL and Redis as managed services or separately managed containers.
 - Run at least one `sms-worker` replica; DB row locks prevent multiple workers from claiming the same row.
-- Use TLS at the edge; route WebSocket upgrade requests to the API.
+- Use TLS at the edge; route WebSocket upgrade requests to the API. Keep published service ports private or bound to loopback, and configure `TRUSTED_PROXY_IPS` for the exact proxy peers.
 - Set a long random JWT secret and an admin password hash. Set `APP_ENV=production`.
 - Set `PUBLIC_BASE_URL` to the exact public HTTPS origin; it is used to construct Twilio webhook and WSS signature targets.
 - Set production Twilio credentials, a public phone number, callback URL, CORS origins and a verified Gemini model.
