@@ -82,7 +82,7 @@ async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
             update(SmsLog)
             .where(
                 SmsLog.to_phone == normalized_phone,
-                SmsLog.status == "sending",
+                SmsLog.status == "submitting",
             )
             .values(
                 status="uncertain",
