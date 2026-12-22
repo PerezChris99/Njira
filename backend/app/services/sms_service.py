@@ -153,6 +153,8 @@ async def reconcile_sms(db: AsyncSession, row_id: str) -> SmsLog:
         logger.exception("Twilio reconciliation request failed for outbox %s", row_id)
         raise HTTPException(status_code=502, detail="Twilio could not reconcile this message right now.") from None
 
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=502, detail="Twilio returned an invalid message response.")
     if payload.get("sid") != sid:
         raise HTTPException(status_code=502, detail="Twilio returned a different message identifier.")
     provider_status = str(payload.get("status") or "").strip().lower()
