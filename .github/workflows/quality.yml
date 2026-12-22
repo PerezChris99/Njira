@@ -87,3 +87,5 @@ jobs:
           echo "POSTGRES_PASSWORD=njira-ci-password" >> .env
       - name: Validate Compose configuration
         run: docker compose config --quiet
+      - name: Build application images
+        run: docker compose build --pull

@@ -8,7 +8,7 @@
 - Seed controlled demo inventory: `docker compose exec backend python -m scripts.seed_loads`.
 - Dashboard: `http://localhost:5173`; API: `http://localhost:8000`.
 
-The frontend image is a production static build served by Nginx. `VITE_API_BASE_URL` is a build argument in `frontend/Dockerfile`; set it to the hosted API origin at build time. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. Without Twilio credentials, rows remain pending and no messages are sent.
+The frontend image is a production static build served by Nginx. The Dockerfile expects `frontend/nginx.conf.template`; CI builds the actual images so a missing template or invalid Dockerfile cannot pass on Compose syntax validation alone. `VITE_API_BASE_URL` is a frontend build argument and `API_ORIGIN` is the matching runtime Content Security Policy allowlist entry; set both to the hosted API origin for a separately hosted API. The local defaults point to `http://localhost:8000`. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. Without Twilio credentials, rows remain pending and no messages are sent.
 
 ## Production checklist
 - Run API, PostgreSQL and Redis as managed services or separately managed containers.
