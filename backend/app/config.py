@@ -1,35 +1,43 @@
 from functools import lru_cache
-from pydantic import field_validator, model_validator
+from urllib.parse import urlsplit
+
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
     app_env: str = "development"
     app_name: str = "Njira API"
     debug: bool = False
     public_base_url: str = ""
     cors_origins: str = "http://localhost:5173"
     log_level: str = "INFO"
+
     database_url: str = "postgresql+asyncpg://njira:njira@localhost:5432/njira"
     redis_url: str = "redis://localhost:6379/0"
-    redis_session_ttl_seconds: int = 3600
-    database_pool_size: int = 20
-    database_max_overflow: int = 40
+    redis_session_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    database_pool_size: int = Field(default=10, ge=1, le=100)
+    database_max_overflow: int = Field(default=10, ge=0, le=100)
+
     jwt_secret_key: str = "development-only-change-this-secret-before-deploy"
     jwt_algorithm: str = "HS256"
-    jwt_access_token_minutes: int = 30
+    jwt_access_token_minutes: int = Field(default=30, ge=5, le=1440)
     admin_email: str = "admin@example.com"
     admin_password_hash: str = ""
+
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_phone_number: str = ""
     twilio_validate_signature: bool = True
     twilio_messaging_service_sid: str = ""
     twilio_status_callback_url: str = ""
+
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
-    gemini_extraction_timeout_seconds: float = 0.8
-    rate_limit_per_minute: int = 60
+    gemini_extraction_timeout_seconds: float = Field(default=0.8, gt=0, le=10)
+    rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
 
     @field_validator("app_env")
     @classmethod
@@ -39,15 +47,53 @@ class Settings(BaseSettings):
             raise ValueError("APP_ENV must be development, test, staging, or production")
         return normalized
 
+    @field_validator("admin_email")
+    @classmethod
+    def normalize_admin_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not normalized or "@" not in normalized:
+            raise ValueError("ADMIN_EMAIL must be a valid email address")
+        return normalized
+
+    @field_validator("twilio_phone_number")
+    @classmethod
+    def validate_twilio_phone(cls, value: str) -> str:
+        normalized = value.strip()
+        if normalized and not __import__("re").fullmatch(r"\+[1-9]\d{7,14}", normalized):
+            raise ValueError("TWILIO_PHONE_NUMBER must be an E.164 number")
+        return normalized
+
     @model_validator(mode="after")
     def enforce_production_secrets(self):
         if self.app_env in {"staging", "production"}:
             if len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("development-only"):
                 raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
-            if not self.admin_password_hash:
-                raise ValueError("ADMIN_PASSWORD_HASH is required outside development")
+            if not self.admin_password_hash.startswith(("$2a$", "$2b$", "$2y$")) or len(self.admin_password_hash) != 60:
+                raise ValueError("ADMIN_PASSWORD_HASH must be a valid bcrypt hash")
+            if self.admin_email == "admin@example.com":
+                raise ValueError("Replace the placeholder ADMIN_EMAIL before deployment")
             if not self.public_base_url.startswith("https://"):
                 raise ValueError("PUBLIC_BASE_URL must be HTTPS outside development")
+            public_url = urlsplit(self.public_base_url)
+            if not public_url.hostname or public_url.path not in {"", "/"} or public_url.query or public_url.fragment:
+                raise ValueError("PUBLIC_BASE_URL must be the public HTTPS origin, without a path or query")
+            if not self.database_url.startswith("postgresql+asyncpg://") or "njira:njira@" in self.database_url:
+                raise ValueError("Set a non-placeholder PostgreSQL DATABASE_URL")
+            if urlsplit(self.redis_url).scheme not in {"redis", "rediss"}:
+                raise ValueError("REDIS_URL must use redis:// or rediss://")
+            if not self.twilio_account_sid or not self.twilio_auth_token:
+                raise ValueError("Twilio Account SID and Auth Token are required outside development")
+            if not self.twilio_phone_number and not self.twilio_messaging_service_sid:
+                raise ValueError("Configure a Twilio number or Messaging Service SID")
+            if not self.twilio_validate_signature:
+                raise ValueError("Twilio signature validation must remain enabled outside development")
+            origins = self.cors_origin_list
+            if not origins or "*" in origins:
+                raise ValueError("CORS_ORIGINS must list explicit dashboard origins")
+            for origin in origins:
+                parsed = urlsplit(origin)
+                if parsed.scheme != "https" or not parsed.hostname or parsed.hostname in {"localhost", "127.0.0.1"}:
+                    raise ValueError("Production CORS origins must be explicit HTTPS dashboard origins")
         return self
 
     @property
@@ -56,7 +102,8 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:
