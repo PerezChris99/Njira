@@ -22,6 +22,9 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
     if not settings.twilio_account_sid or not settings.twilio_auth_token:
         logger.warning("Twilio credentials missing; SMS outbox remains pending")
         return 0
+    if not settings.twilio_messaging_service_sid and not settings.twilio_phone_number:
+        logger.error("Configure TWILIO_PHONE_NUMBER or TWILIO_MESSAGING_SERVICE_SID; SMS outbox remains pending")
+        return 0
     retry_before = datetime.now(timezone.utc) - timedelta(minutes=3)
     stale = or_(SmsLog.last_attempt_at.is_(None), SmsLog.last_attempt_at < retry_before)
     rows = (await db.execute(
@@ -45,8 +48,11 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 payload["MessagingServiceSid"] = settings.twilio_messaging_service_sid
             else:
                 payload["From"] = settings.twilio_phone_number
-            if settings.twilio_status_callback_url:
-                payload["StatusCallback"] = settings.twilio_status_callback_url
+            callback_url = settings.twilio_status_callback_url or (
+                settings.public_base_url.rstrip("/") + "/twilio/sms/status" if settings.public_base_url else ""
+            )
+            if callback_url:
+                payload["StatusCallback"] = callback_url
             try:
                 response = await client.post(
                     f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Messages.json",
@@ -55,8 +61,7 @@ async def dispatch_pending_sms(db: AsyncSession, limit: int = 25) -> int:
                 response.raise_for_status()
                 data = response.json()
                 row.twilio_sid = data.get("sid")
-                row.status = "sent"
-                row.sent_at = datetime.now(timezone.utc)
+                row.status = str(data.get("status") or "queued")[:20]
                 row.last_error = None
                 sent += 1
             except (httpx.HTTPError, ValueError) as exc:

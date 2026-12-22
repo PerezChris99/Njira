@@ -1,17 +1,14 @@
 import json
 import logging
-from datetime import datetime, timezone
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
 from app.config import get_settings
 from app.db import SessionLocal
 from app.middleware.twilio_signature import validate_websocket
-from app.models.call import Call
 from app.schemas.session import SessionState
 from app.services.agent_service import process_utterance
 from app.services.call_log_service import record_call_start, update_call
 from app.services.sms_service import enqueue_sms, dispatch_pending_sms
-from app.services.state_service import delete_session, get_session, save_session
+from app.services.state_service import get_session, save_session
 from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
@@ -36,11 +33,12 @@ async def conversation_relay(websocket: WebSocket):
         return
     await websocket.accept()
     call_sid = None
+    redis_ready = True
     try:
         while True:
             raw = await websocket.receive_text()
             if len(raw) > 12000:
-                await websocket.send_text(json.dumps({"type": "text", "token": "Please keep your request brief.", "last": True}))
+                await websocket.send_text(json.dumps({"type":"text","token":"Please keep your request brief.","last":True}))
                 continue
             try:
                 message = json.loads(raw)
@@ -49,21 +47,37 @@ async def conversation_relay(websocket: WebSocket):
             message_type = message.get("type")
             if message_type == "setup":
                 call_sid = str(message.get("callSid", ""))
-                if not call_sid:
-                    await websocket.close(code=1008, reason="Missing call SID")
+                if not call_sid or len(call_sid) > 64:
+                    await websocket.close(code=1008, reason="Missing or invalid call SID")
                     return
                 caller = str(message.get("from", ""))
-                state = await get_session(call_sid)
-                if state is None:
-                    state = SessionState(call_sid=call_sid, caller_phone=caller or "unknown")
-                elif caller and state.caller_phone == "unknown":
-                    state.caller_phone = caller
-                await save_session(state)
-                async with SessionLocal() as db:
-                    await record_call_start(db, call_sid, state.caller_phone)
+                try:
+                    state = await get_session(call_sid)
+                    if state is None:
+                        state = SessionState(call_sid=call_sid, caller_phone=caller or "unknown")
+                    elif caller and state.caller_phone == "unknown":
+                        state.caller_phone = caller
+                    await save_session(state)
+                except Exception:
+                    redis_ready = False
+                    await websocket.send_text(json.dumps({
+                        "type":"text",
+                        "token":"Njira is temporarily unavailable. Please try your call again shortly.",
+                        "last":True,
+                    }))
+                try:
+                    async with SessionLocal() as db:
+                        await record_call_start(db, call_sid, caller or "unknown")
+                except Exception:
+                    logger.exception("Could not persist call setup for call %s", call_sid)
                 continue
             if message_type == "prompt" and message.get("last", True):
                 if not call_sid:
+                    continue
+                if not redis_ready:
+                    await websocket.send_text(json.dumps({
+                        "type":"text","token":"I still cannot reach the booking service. Please call again later.","last":True
+                    }))
                     continue
                 prompt = str(message.get("voicePrompt", "")).strip()
                 if not prompt:
@@ -80,20 +94,15 @@ async def conversation_relay(websocket: WebSocket):
                     reply = "I'm having trouble checking loads. I will send a text if I can. Please try again shortly."
                     try:
                         async with SessionLocal() as db:
-                            await enqueue_sms(db, state.caller_phone, reply,
-                                              f"call-failure:{call_sid}")
+                            await enqueue_sms(db, state.caller_phone, reply, f"call-failure:{call_sid}")
                             await db.commit()
                             await dispatch_pending_sms(db)
                             await update_call(db, call_sid, outcome="error")
                     except Exception:
-                        logger.exception("Unable to queue call recovery SMS for call %s", call_sid)
-                await websocket.send_text(json.dumps({"type": "text", "token": reply, "last": True}))
-            elif message_type in {"end", "disconnect"}:
-                if call_sid:
-                    async with SessionLocal() as db:
-                        await update_call(db, call_sid, ended_at=datetime.now(timezone.utc))
-                    await delete_session(call_sid)
-                break
+                        logger.exception("Unable to queue recovery SMS for call %s", call_sid)
+                await websocket.send_text(json.dumps({"type":"text","token":reply,"last":True}))
+            # A relay disconnect is not assumed to be the end of a call; applicationReconnect
+            # is enabled and the signed Connect action finalizes the session when the call ends.
     except WebSocketDisconnect:
         logger.info("ConversationRelay disconnected for call %s", call_sid or "unknown")
     except Exception:

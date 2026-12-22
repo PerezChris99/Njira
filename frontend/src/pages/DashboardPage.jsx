@@ -29,8 +29,8 @@ export default function DashboardPage() {
 
   const chartData = [
     { name: "Open", value: summary?.loads_open || 0 },
-    { name: "Reserved", value: Math.max(0, (summary?.loads_total || 0) - (summary?.loads_open || 0)) },
-    { name: "Calls", value: summary?.calls_total || 0 },
+    { name: "Reserved", value: summary?.loads_reserved || 0 },
+    { name: "Confirmed", value: summary?.loads_confirmed || 0 },
   ];
 
   return (
@@ -63,18 +63,16 @@ export default function DashboardPage() {
         </aside>
       </section>
       <section className="surface p-5 sm:p-6">
-        <div className="mb-4"><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Marketplace pulse</p><h2 className="font-display mt-1 text-xl font-extrabold">Current activity</h2><p className="mt-1 text-xs text-muted">Counts from the live API. Not a historical trend.</p></div>
-        <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 5, right: 12, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-              <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#6B7280", fontSize: 12 }} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: "#6B7280", fontSize: 12 }} />
-              <Tooltip cursor={{ fill: "#F5F5F5" }} />
-              <Bar dataKey="value" fill="#4FC3F7" radius={[7, 7, 0, 0]} maxBarSize={54} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <div className="mb-4"><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Marketplace pulse</p><h2 className="font-display mt-1 text-xl font-extrabold">Load status</h2><p className="mt-1 text-xs text-muted">Current totals from the live API, not a historical trend.</p></div>
+        <div className="h-56 w-full"><ResponsiveContainer width="100%" height="100%">
+          <BarChart data={chartData} margin={{ top: 5, right: 12, left: -20, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+            <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#6B7280", fontSize: 12 }} />
+            <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: "#6B7280", fontSize: 12 }} />
+            <Tooltip cursor={{ fill: "#F5F5F5" }} />
+            <Bar dataKey="value" fill="#4FC3F7" radius={[7, 7, 0, 0]} maxBarSize={54} />
+          </BarChart>
+        </ResponsiveContainer></div>
       </section>
     </div>
   );

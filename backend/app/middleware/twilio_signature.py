@@ -14,16 +14,17 @@ def validate_webhook(request: Request, form: dict, signature: str | None) -> Non
         return
     if not settings.twilio_auth_token or not signature:
         raise HTTPException(status_code=403, detail="Invalid Twilio signature")
-    validator = RequestValidator(settings.twilio_auth_token)
-    if not validator.validate(_external_url(request), form, signature):
+    if not RequestValidator(settings.twilio_auth_token).validate(_external_url(request), form, signature):
         raise HTTPException(status_code=403, detail="Invalid Twilio signature")
 
 def validate_websocket(websocket: WebSocket) -> bool:
     if not settings.twilio_validate_signature and settings.is_development:
         return True
     signature = websocket.headers.get("x-twilio-signature")
-    if not settings.twilio_auth_token or not signature:
+    if not settings.twilio_auth_token or not signature or not settings.public_base_url.startswith("https://"):
         return False
-    url = str(websocket.url).replace("ws://", "http://", 1).replace("wss://", "https://", 1)
-    validator = RequestValidator(settings.twilio_auth_token)
-    return validator.validate(url, {}, signature)
+    # ConversationRelay signs the exact WSS URL supplied in the TwiML, not an HTTPS translation.
+    url = settings.public_base_url.rstrip("/").replace("https://", "wss://", 1) + websocket.url.path
+    if websocket.url.query:
+        url += "?" + websocket.url.query
+    return RequestValidator(settings.twilio_auth_token).validate(url, {}, signature)

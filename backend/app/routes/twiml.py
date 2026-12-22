@@ -14,11 +14,14 @@ async def twiml(request: Request):
     validate_webhook(request, form, request.headers.get("x-twilio-signature"))
     if not settings.public_base_url.startswith("https://"):
         raise HTTPException(status_code=503, detail="PUBLIC_BASE_URL must be configured with HTTPS")
-    ws_url = settings.public_base_url.rstrip("/").replace("https://", "wss://", 1) + "/ws"
+    base = settings.public_base_url.rstrip("/")
+    ws_url = base.replace("https://", "wss://", 1) + "/ws"
+    action_url = base + "/twiml/complete"
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
-        '<Response><Connect><ConversationRelay '
+        f'<Response><Connect action="{action_url}"><ConversationRelay '
         f'url="{ws_url}" welcomeGreeting="Njira. Where are you empty?" '
-        'language="en-US" interruptible="speech" /></Connect></Response>'
+        'language="en-US" interruptible="speech" applicationReconnect="true" />'
+        '</Connect></Response>'
     )
     return Response(content=xml, media_type="application/xml")

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuthStore } from "./store/useAuthStore";
 import Layout from "./components/Layout";
@@ -18,6 +19,13 @@ function HomeRedirect() {
 }
 
 export default function App() {
+  const logout = useAuthStore((state) => state.logout);
+  useEffect(() => {
+    const handleUnauthorized = () => logout();
+    window.addEventListener("njira:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("njira:unauthorized", handleUnauthorized);
+  }, [logout]);
+
   return (
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
