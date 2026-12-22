@@ -84,5 +84,9 @@ async def sms_inbound(request: Request):
         async with SessionLocal() as db:
             await apply_sms_keyword(db, phone, keyword)
             await db.commit()
-    # Twilio's Advanced Opt-Out feature handles the carrier-facing confirmation.
-    return Response(status_code=204)
+    # Advanced Opt-Out handles the carrier-facing confirmation. Return valid empty
+    # TwiML so the inbound webhook is acknowledged without sending a second reply.
+    return Response(
+        content='<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+        media_type="application/xml",
+    )

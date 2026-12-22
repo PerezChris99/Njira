@@ -1,6 +1,8 @@
 import re
 
 from sqlalchemy import delete, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.alert import LoadAlert
@@ -24,13 +26,24 @@ async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
         return "ignored"
 
     if command in STOP_KEYWORDS:
-        existing = await db.get(SmsOptOut, normalized_phone)
-        if existing is None:
-            db.add(SmsOptOut(
-                phone=normalized_phone,
-                opted_out_at=utcnow(),
-                source="inbound_keyword",
-            ))
+        values = {
+            "phone": normalized_phone,
+            "opted_out_at": utcnow(),
+            "source": "inbound_keyword",
+        }
+        dialect = db.get_bind().dialect.name
+        if dialect == "postgresql":
+            statement = pg_insert(SmsOptOut).values(**values).on_conflict_do_nothing(
+                index_elements=[SmsOptOut.phone]
+            )
+            await db.execute(statement)
+        elif dialect == "sqlite":
+            statement = sqlite_insert(SmsOptOut).values(**values).on_conflict_do_nothing(
+                index_elements=[SmsOptOut.phone]
+            )
+            await db.execute(statement)
+        elif await db.get(SmsOptOut, normalized_phone) is None:
+            db.add(SmsOptOut(**values))
         await db.execute(
             update(LoadAlert)
             .where(LoadAlert.phone == normalized_phone, LoadAlert.active.is_(True))

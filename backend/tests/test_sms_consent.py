@@ -24,6 +24,10 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
             to_phone=phone, body="reservation", idempotency_key="reservation:one",
             status="pending",
         ),
+        SmsLog(
+            to_phone=phone, body="in-flight", idempotency_key="reservation:in-flight",
+            status="sending",
+        ),
     ])
     await db_session.commit()
 
@@ -35,7 +39,14 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     opt_out = await db_session.get(SmsOptOut, phone)
     assert opt_out is not None
     messages = (await db_session.execute(select(SmsLog).where(SmsLog.to_phone == phone))).scalars().all()
-    assert all(row.status == "cancelled" for row in messages)
+    statuses = {row.idempotency_key: row.status for row in messages}
+    assert statuses["load-alert:one"] == "cancelled"
+    assert statuses["reservation:one"] == "cancelled"
+    assert statuses["reservation:in-flight"] == "uncertain"
+
+    # Duplicate STOP webhooks are idempotent.
+    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    await db_session.commit()
 
     blocked = await enqueue_sms(db_session, phone, "future message", "future-key")
     assert blocked.status == "cancelled"
