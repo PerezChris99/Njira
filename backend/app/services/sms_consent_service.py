@@ -1,6 +1,6 @@
 import re
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,12 +18,25 @@ def is_e164(phone: str) -> bool:
     return bool(re.fullmatch(r"\+[1-9]\d{7,14}", phone or ""))
 
 
+async def lock_sms_phone(db: AsyncSession, phone: str) -> None:
+    """Serialize opt-out and opt-in writes for one number on PostgreSQL."""
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:phone, 0))"),
+            {"phone": phone},
+        )
+
+
 async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
     """Apply an idempotent inbound SMS consent command for one E.164 recipient."""
     normalized_phone = re.sub(r"[\s()-]", "", phone or "")
     command = (keyword or "").strip().upper()
     if not is_e164(normalized_phone):
         return "ignored"
+
+    # Alert registration uses the same transaction-scoped lock. STOP and an
+    # affirmative alert opt-in therefore have a deterministic order per number.
+    await lock_sms_phone(db, normalized_phone)
 
     if command in STOP_KEYWORDS:
         values = {
