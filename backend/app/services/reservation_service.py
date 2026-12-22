@@ -28,33 +28,42 @@ async def reserve_load(
     if not _valid_e164(driver_phone):
         return None
 
-    # Release the read-only matching transaction before opening the reservation transaction.
+    # Lock order is always Load -> Reservation, matching confirmation/cancellation.
+    # This serializes duplicate turns for the same call as well as competing drivers.
     await db.rollback()
-    reservation = None
     async with db.begin():
-        reservation = (await db.execute(select(Reservation).where(
-            Reservation.call_sid == call_sid, Reservation.load_id == load_id
-        ))).scalar_one_or_none()
-
-        if reservation is not None:
-            load = await db.get(Load, load_id)
-            if load is None or load.status == "cancelled" or reservation.status == "cancelled":
-                return None
-            if reservation.status in {"reserved", "confirmed"}:
-                return reservation
-            return None
-
-        load = (await db.execute(select(Load).where(
-            Load.id == load_id,
-            Load.status == "open",
-            Load.shipper_sms_consent.is_(True),
-            Load.pickup_date > datetime.now(timezone.utc),
-        ).with_for_update(skip_locked=True))).scalar_one_or_none()
+        load = (
+            await db.execute(
+                select(Load).where(Load.id == load_id).with_for_update()
+            )
+        ).scalar_one_or_none()
         if load is None:
             return None
 
-        # A booking requires both participants to be eligible for their transactional
-        # SMS. Serialize with STOP/START webhooks to avoid committing after an opt-out.
+        existing = (
+            await db.execute(
+                select(Reservation).where(
+                    Reservation.call_sid == call_sid,
+                    Reservation.load_id == load_id,
+                ).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            if load.status == "cancelled" or existing.status == "cancelled":
+                return None
+            if existing.status in {"reserved", "confirmed"}:
+                return existing
+            return None
+
+        if (
+            load.status != "open"
+            or not load.shipper_sms_consent
+            or load.pickup_date <= datetime.now(timezone.utc)
+        ):
+            return None
+
+        # A booking requires both participants to be eligible for transactional SMS.
+        # The shared per-phone advisory locks serialize this check with STOP/START.
         for phone in sorted({driver_phone, load.shipper_phone}):
             await lock_sms_phone(db, phone)
         if await db.get(SmsOptOut, driver_phone) or await db.get(SmsOptOut, load.shipper_phone):
@@ -74,6 +83,7 @@ async def reserve_load(
         load.reserved_at = reserved_at
         db.add(reservation)
         await db.flush()
+
         await enqueue_sms(
             db, driver_phone,
             f"Njira reservation {reservation.id[:8]}: {load.cargo}, {load.weight_tonnes} tonnes. "
