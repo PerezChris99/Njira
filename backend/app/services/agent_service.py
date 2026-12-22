@@ -296,9 +296,20 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
                     f"reservation:{reservation.id}:driver",
                     f"reservation:{reservation.id}:shipper",
                 ]
-                queued = (await db.execute(
-                    select(SmsLog).where(SmsLog.idempotency_key.in_(keys))
-                )).scalars().all()
+                try:
+                    queued = (await db.execute(
+                        select(SmsLog).where(SmsLog.idempotency_key.in_(keys))
+                    )).scalars().all()
+                except Exception:
+                    await db.rollback()
+                    logger.exception(
+                        "Reservation %s committed but SMS outbox status could not be read",
+                        reservation.id,
+                    )
+                    return (
+                        "Your load is reserved. I could not verify both SMS notification records, "
+                        "so please contact the dispatcher before departure."
+                    )
                 if len(queued) == 2:
                     if any(
                         row.status in {"cancelled", "undelivered", "uncertain", "failed"}
