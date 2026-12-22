@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.alert import LoadAlert
+from app.models.sms import SmsLog
 from app.schemas.session import SessionState
 from app.services.call_log_service import update_call
 from app.services.matching_service import PLACE_ALIASES, find_best_load, normalize_place
@@ -113,7 +114,19 @@ async def process_utterance(db: AsyncSession, state: SessionState, text: str) ->
                 await update_call(db, state.call_sid, origin=state.origin, destination=state.destination,
                                   capacity_tonnes=state.capacity_tonnes, pickup_date=state.pickup_date,
                                   matched_load_id=state.selected_load_id, outcome="reserved")
-                return "Reserved. I'm sending the load details to your phone and notifying the shipper now. Thank you for using Njira."
+                keys = [
+                    f"reservation:{reservation.id}:driver",
+                    f"reservation:{reservation.id}:shipper",
+                ]
+                queued = (await db.execute(
+                    select(SmsLog).where(SmsLog.idempotency_key.in_(keys))
+                )).scalars().all()
+                queued_count = len(queued)
+                if queued_count == 2:
+                    return ("Reserved. I have recorded your booking and queued a text to you and the shipper. "
+                            "Keep the load details, and contact the dispatcher if the texts do not arrive shortly.")
+                return ("Your load is reserved, but I could not verify both message records. "
+                        "Please contact the dispatcher before setting off.")
             state.offered_load_ids.append(state.selected_load_id)
             state.selected_load_id = None
             return await _find_and_offer(db, state, "That load has just been taken. Let me check the next available load.")

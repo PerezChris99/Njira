@@ -1,24 +1,27 @@
 # Deployment
 
 ## Local Docker Compose
-- `cp .env.example .env`, replace the local DB password, admin secret/hash and demo shipper number.
-- `docker compose up --build`.
-- `docker compose exec backend alembic upgrade head`.
-- `docker compose exec backend python -m scripts.seed_loads`.
+- Copy `.env.example` to `.env`; replace DB password, admin secret/hash and demo shipper number.
+- Configure `PUBLIC_BASE_URL` to the public HTTPS API origin for real Twilio callbacks; leave external integrations disabled for local-only use.
+- Run `docker compose up --build`.
+- Apply migrations: `docker compose exec backend alembic upgrade head`.
+- Seed controlled demo inventory: `docker compose exec backend python -m scripts.seed_loads`.
 - Dashboard: `http://localhost:5173`; API: `http://localhost:8000`.
 
-The frontend image is a production static build served by Nginx. `VITE_API_BASE_URL` is a build argument in `frontend/Dockerfile`; change it from its localhost default when building for a hosted API.
+The frontend image is a production static build served by Nginx. `VITE_API_BASE_URL` is a build argument in `frontend/Dockerfile`; set it to the hosted API origin at build time. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. Without Twilio credentials, rows remain pending and no messages are sent.
 
 ## Production checklist
 - Run API, PostgreSQL and Redis as managed services or separately managed containers.
+- Run at least one `sms-worker` replica; DB row locks prevent multiple workers from claiming the same row.
 - Use TLS at the edge; route WebSocket upgrade requests to the API.
 - Set a long random JWT secret and an admin password hash. Set `APP_ENV=production`.
 - Set `PUBLIC_BASE_URL` to the exact public HTTPS origin; it is used to construct Twilio webhook and WSS signature targets.
-- Set production Twilio credentials, a public phone number, the status callback URL, CORS origins and Gemini API key.
+- Set production Twilio credentials, a public phone number, callback URL, CORS origins and a verified Gemini model.
 - Keep `TWILIO_VALIDATE_SIGNATURE=true`; set Redis persistence/high availability and PostgreSQL backups.
 - Run Alembic migrations as a release step, not concurrently in every API worker.
 - Use a least-privilege DB user; separate migration credentials from runtime credentials where possible.
-- Monitor health, API errors, webhook response time, SMS outbox backlog, failed messages and DB pool saturation.
+- Monitor health, API errors, webhook response time, pending/failed/uncertain SMS counts, provider callbacks and DB pool saturation.
+- Reconcile `uncertain` SMS rows using Twilio's message status before any manual resend. Do not automatically retry an ambiguous timeout because Twilio may already have accepted it.
 - Do not treat the application as approved for confidential or regulated production workloads until retention, incident response, access review, backups and provider terms are formally reviewed.
 
 The repository does not deploy itself. Twilio numbers, ConversationRelay onboarding, production domains, external service credentials and hosted database/cache services must be supplied and tested by the operator.

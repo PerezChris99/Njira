@@ -30,21 +30,33 @@ async def voice_complete(request: Request):
                     call.outcome = "completed"
                 await db.commit()
         await delete_session(call_sid)
-    return Response(content='<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>',
-                    media_type="application/xml")
+    return Response(
+        content='<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>',
+        media_type="application/xml",
+    )
 
 @router.post("/twilio/sms/status")
 async def sms_status(request: Request):
     form = dict(await request.form())
     validate_webhook(request, form, request.headers.get("x-twilio-signature"))
+    outbox_id = request.query_params.get("outbox_id", "")
     sid = str(form.get("MessageSid", ""))
     status = str(form.get("MessageStatus", "")).lower()
     error_code = str(form.get("ErrorCode", ""))
-    if sid and status:
+    if status:
         async with SessionLocal() as db:
-            row = (await db.execute(select(SmsLog).where(SmsLog.twilio_sid == sid))).scalar_one_or_none()
-            if row:
+            row = None
+            if outbox_id:
+                row = await db.get(SmsLog, outbox_id)
+            if row is None and sid:
+                row = (await db.execute(
+                    select(SmsLog).where(SmsLog.twilio_sid == sid)
+                )).scalar_one_or_none()
+            if row and (not row.twilio_sid or not sid or row.twilio_sid == sid):
+                row.twilio_sid = row.twilio_sid or sid or None
                 row.status = status[:20]
-                row.last_error = (f"Twilio error {error_code}" if error_code else None)
+                row.last_error = f"Twilio error {error_code}" if error_code else None
+                if status in {"sent", "delivered", "read"} and row.sent_at is None:
+                    row.sent_at = datetime.now(timezone.utc)
                 await db.commit()
     return Response(status_code=204)

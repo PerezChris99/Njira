@@ -3,10 +3,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.load import Load
 from app.models.reservation import Reservation
-from app.services.sms_service import enqueue_sms, dispatch_pending_sms
+from app.services.sms_service import enqueue_sms
 
 async def reserve_load(db: AsyncSession, load_id: str, call_sid: str, driver_phone: str) -> Reservation | None:
-    # Release the read-only match transaction before opening the reservation transaction.
+    # Release the read-only matching transaction before opening the reservation transaction.
     await db.rollback()
     reservation = None
     async with db.begin():
@@ -20,21 +20,29 @@ async def reserve_load(db: AsyncSession, load_id: str, call_sid: str, driver_pho
             if load is None:
                 return None
             reserved_at = datetime.now(timezone.utc)
-            reservation = Reservation(load_id=load.id, call_sid=call_sid,
-                                      driver_phone=driver_phone, reserved_at=reserved_at, status="reserved")
+            reservation = Reservation(
+                load_id=load.id,
+                call_sid=call_sid,
+                driver_phone=driver_phone,
+                reserved_at=reserved_at,
+                status="reserved",
+            )
             load.status = "reserved"
             load.reserved_at = reserved_at
             db.add(reservation)
             await db.flush()
-            await enqueue_sms(db, driver_phone,
+            await enqueue_sms(
+                db, driver_phone,
                 f"Njira reservation {reservation.id[:8]}: {load.cargo}, {load.weight_tonnes} tonnes. "
                 f"{load.origin} to {load.destination}; pickup {load.pickup_date.isoformat()}. "
                 f"Shipper: {load.shipper_name or 'Shipper'} {load.shipper_phone}. Load ID: {load.id}.",
-                f"reservation:{reservation.id}:driver")
-            await enqueue_sms(db, load.shipper_phone,
+                f"reservation:{reservation.id}:driver",
+            )
+            await enqueue_sms(
+                db, load.shipper_phone,
                 f"Njira: your load {load.id} has been reserved. Driver contact: {driver_phone}. "
                 f"Route: {load.origin} to {load.destination}; {load.weight_tonnes} tonnes.",
-                f"reservation:{reservation.id}:shipper")
-    # Also retries pending outbox entries on an idempotent call replay.
-    await dispatch_pending_sms(db)
+                f"reservation:{reservation.id}:shipper",
+            )
+    # A separate worker delivers these committed outbox rows without extending call latency.
     return reservation
