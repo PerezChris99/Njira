@@ -29,7 +29,7 @@ async def dashboard_summary(db: AsyncSession = Depends(get_db)):
     total_calls = await _count(db, Call)
     reservations = await _count(db, Reservation)
     matched = await _count(db, Call, Call.outcome.in_(["matched", "reserved"]))
-    sms_pending = await _count(db, SmsLog, SmsLog.status.in_(["pending", "sending", "scheduled", "queued", "accepted"]))
+    sms_pending = await _count(db, SmsLog, SmsLog.status.in_(["pending", "submitting", "sending", "scheduled", "queued", "accepted"]))
     sms_failed = await _count(db, SmsLog, SmsLog.status.in_(["failed", "undelivered", "uncertain"]))
     sms_delivered = await _count(db, SmsLog, SmsLog.status.in_(["delivered", "read"]))
     return {
