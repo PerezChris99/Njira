@@ -1,7 +1,7 @@
 from functools import lru_cache
 import re
 from ipaddress import ip_address
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from typing import Literal
 
 from pydantic import EmailStr, Field, field_validator, model_validator
@@ -106,13 +106,17 @@ class Settings(BaseSettings):
                 raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
             if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", self.admin_password_hash):
                 raise ValueError("ADMIN_PASSWORD_HASH must be a valid bcrypt hash")
-            if self.admin_email == "admin@example.com":
+            admin_domain = str(self.admin_email).rsplit("@", 1)[-1].lower()
+            if admin_domain in {"example.com", "example.org", "example.net"} or admin_domain.endswith((".example", ".test", ".invalid")):
                 raise ValueError("Replace the placeholder ADMIN_EMAIL before deployment")
             if not self.public_base_url.startswith("https://"):
                 raise ValueError("PUBLIC_BASE_URL must be HTTPS outside development")
             public_url = urlsplit(self.public_base_url)
             if (
-                not public_url.hostname
+                public_url.scheme != "https"
+                or not public_url.hostname
+                or public_url.hostname.endswith((".example", ".test", ".invalid"))
+                or public_url.hostname.startswith("your-")
                 or public_url.username
                 or public_url.password
                 or public_url.path not in {"", "/"}
@@ -120,8 +124,17 @@ class Settings(BaseSettings):
                 or public_url.fragment
             ):
                 raise ValueError("PUBLIC_BASE_URL must be the public HTTPS origin, without a path or query")
-            if not self.database_url.startswith("postgresql+asyncpg://") or "njira:njira@" in self.database_url:
-                raise ValueError("Set a non-placeholder PostgreSQL DATABASE_URL")
+            if not self.database_url.startswith("postgresql+asyncpg://"):
+                raise ValueError("Set a PostgreSQL asyncpg DATABASE_URL")
+            database_url = urlsplit(self.database_url)
+            database_password = unquote(database_url.password or "")
+            if (
+                not database_url.hostname
+                or not database_password
+                or len(database_password) < 24
+                or any(marker in database_password.lower() for marker in ("replace", "change-me", "password", "example"))
+            ):
+                raise ValueError("DATABASE_URL must contain a strong, non-placeholder database password")
             if urlsplit(self.redis_url).scheme not in {"redis", "rediss"}:
                 raise ValueError("REDIS_URL must use redis:// or rediss://")
             if not self.twilio_account_sid or not self.twilio_auth_token or len(self.twilio_auth_token) < 32:
@@ -130,8 +143,10 @@ class Settings(BaseSettings):
                 raise ValueError("Configure a Twilio number or Messaging Service SID")
             if not self.twilio_validate_signature:
                 raise ValueError("Twilio signature validation must remain enabled outside development")
-            if self.twilio_status_callback_url and not self.twilio_status_callback_url.startswith("https://"):
-                raise ValueError("TWILIO_STATUS_CALLBACK_URL must use HTTPS")
+            if self.twilio_status_callback_url:
+                callback_url = urlsplit(self.twilio_status_callback_url)
+                if callback_url.scheme != "https" or not callback_url.hostname or callback_url.username or callback_url.password:
+                    raise ValueError("TWILIO_STATUS_CALLBACK_URL must be an absolute HTTPS URL")
             origins = self.cors_origin_list
             if not origins or "*" in origins:
                 raise ValueError("CORS_ORIGINS must list explicit dashboard origins")
