@@ -46,6 +46,7 @@ The audit also corrected several correctness risks around duplicate load creatio
 - Added an operator action to reconcile an SMS with Twilio by SID; reconciliation never creates a second message.
 - Preserved provider SIDs for unrecognized provider statuses and marked those rows uncertain for reconciliation.
 - Updated ConversationRelay call-duration handling to read `SessionDuration`, with a fallback to `CallDuration`.
+- Normalized persisted database timestamps to UTC before Python-side comparison or EAT presentation, avoiding SQLite's naïve `DateTime(timezone=True)` behavior.
 - Removed an unsolicited recovery SMS path, so a call failure does not trigger an outbound text without the intended consent basis.
 - Added production startup checks for non-placeholder database credentials and hostnames, database/Redis URLs, signature validation, HTTPS origins, JWT secret strength and debug mode.
 - Bound Compose API and frontend host ports to loopback by default and added trusted-proxy-only `X-Forwarded-For` handling for HTTP and WebSocket rate limits.
