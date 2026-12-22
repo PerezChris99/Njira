@@ -108,7 +108,7 @@ async def create_load(
         LoadAlert.max_weight_tonnes >= load.weight_tonnes,
         or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
     ))).scalars().all()
-    for alert in alerts:
+    for alert in sorted(alerts, key=lambda item: (item.phone, item.id)):
         # Serialize alert outbox creation with STOP/START and re-check the active
         # subscription after taking the recipient lock.
         await lock_sms_phone(db, alert.phone)
