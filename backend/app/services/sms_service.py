@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
+from app.services.sms_consent_service import lock_sms_phone
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -91,11 +92,15 @@ async def enqueue_sms(db: AsyncSession, to_phone: str, body: str, idempotency_ke
 
 
 async def _row_ready_for_submission(db: AsyncSession, row_id: str, phone: str) -> bool:
-    """Re-check row state and SMS consent after the batch claim has committed."""
+    """Serialize the final STOP check with provider submission for this recipient."""
+    await lock_sms_phone(db, phone)
     current_status = (await db.execute(
         select(SmsLog.status).where(SmsLog.id == row_id)
     )).scalar_one_or_none()
     if current_status != "sending":
+        # The transaction-scoped recipient lock must be released even when STOP
+        # has already changed the claimed row.
+        await db.commit()
         return False
 
     opted_out = (await db.execute(
