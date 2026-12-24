@@ -1,0 +1,35 @@
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
+
+
+class PrivacyRequest(IdMixin, CreatedAtMixin, Base):
+    __tablename__ = "privacy_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "request_type IN ('access','erasure','correction','objection')",
+            name="ck_privacy_requests_type",
+        ),
+        CheckConstraint(
+            "status IN ('received','in_review','fulfilled','rejected')",
+            name="ck_privacy_requests_status",
+        ),
+        Index("ix_privacy_requests_status_created", "status", "created_at"),
+        Index("ix_privacy_requests_subject", "subject_phone", "created_at"),
+    )
+
+    subject_phone: Mapped[str | None] = mapped_column(String(20))
+    request_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="received")
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    requester_notes: Mapped[str | None] = mapped_column(Text)
+    decision_notes: Mapped[str | None] = mapped_column(Text)
+    received_by_operator_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("operators.id", ondelete="SET NULL")
+    )
+    identity_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    suppression_record_retained: Mapped[bool] = mapped_column(default=False, nullable=False)
