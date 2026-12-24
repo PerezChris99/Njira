@@ -30,7 +30,7 @@ Njira is a hackathon prototype with a substantial single-operator core workflow:
 
 ## What is not yet commercially complete
 
-1. **Reservation operations:** no automatic reservation-hold timeout, dispatch SLA/escalation, proof-of-delivery or customer-visible shipment progress.
+1. **Reservation operations:** dispatch SLA/escalation, proof-of-delivery or customer-visible shipment progress.
 2. **Consent evidence:** new grants/withdrawals are ledgered; legacy evidence lacks original wording/provenance, and shipper permission remains an operator attestation rather than direct shipper capture.
 3. **Identity and permissions:** role-based accounts and audit trail exist; MFA, SSO and formal access-review workflows remain.
 4. **Privacy lifecycle:** verified export and guarded erasure exist; legal holds, provider-side deletion, market-reviewed legal identity/policies and customer-approved retention schedules remain.
