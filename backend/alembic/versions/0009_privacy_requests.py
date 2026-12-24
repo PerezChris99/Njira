@@ -41,6 +41,10 @@ def upgrade():
             "channel IN ('web','voice','sms','operator','email')",
             name="ck_privacy_requests_channel",
         ),
+        sa.CheckConstraint(
+            "channel IN ('web','voice','sms','operator','email')",
+            name="ck_privacy_requests_channel",
+        ),
     )
     op.create_index(
         "ix_privacy_requests_status_created",
