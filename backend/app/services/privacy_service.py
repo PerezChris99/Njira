@@ -2,7 +2,7 @@ import re
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import case, select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal
@@ -15,6 +15,7 @@ from app.models.reservation import Reservation
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
 from app.services.audit_service import record_audit
+from app.services.sms_consent_service import lock_sms_phone
 
 REDACTED_PHONE = "+000000000000"
 REDACTED_CONSENT_PHONE = "[redacted]"
@@ -166,6 +167,9 @@ async def anonymize_subject(
 
     await db.rollback()
     async with db.begin():
+        # Match call/load/reservation creation's per-phone lock. Erasure cannot race
+        # with another transaction recreating this subject's operational records.
+        await lock_sms_phone(db, phone)
         privacy_row = (await db.execute(
             select(PrivacyRequest).where(PrivacyRequest.id == privacy_request.id).with_for_update()
         )).scalar_one_or_none()
@@ -179,10 +183,16 @@ async def anonymize_subject(
             ).limit(1)
         )).scalar_one_or_none()
         active_driver_reservation = (await db.execute(
-            select(Reservation.id).where(
+            select(Reservation.id)
+            .join(Load, Load.id == Reservation.load_id)
+            .where(
                 Reservation.driver_phone == phone,
-                Reservation.status.in_(["reserved", "confirmed", "disputed"]),
-            ).limit(1)
+                or_(
+                    Reservation.status.in_(["reserved", "confirmed", "disputed"]),
+                    Load.status.in_(["open", "reserved", "confirmed", "disputed"]),
+                ),
+            )
+            .limit(1)
         )).scalar_one_or_none()
         if active_shipper_load or active_driver_reservation:
             raise HTTPException(
