@@ -201,11 +201,14 @@ async def anonymize_subject(
                 Load.status.in_(["open", "reserved", "confirmed", "disputed"]),
             ).limit(1)
         )).scalar_one_or_none()
-        active_driver_reservation = (await db.execute(
+        active_linked_reservation = (await db.execute(
             select(Reservation.id)
             .join(Load, Load.id == Reservation.load_id)
             .where(
-                Reservation.driver_phone == phone,
+                or_(
+                    Reservation.driver_phone == phone,
+                    Load.shipper_phone == phone,
+                ),
                 or_(
                     Reservation.status.in_(["reserved", "confirmed", "disputed"]),
                     Load.status.in_(["open", "reserved", "confirmed", "disputed"]),
@@ -213,7 +216,7 @@ async def anonymize_subject(
             )
             .limit(1)
         )).scalar_one_or_none()
-        if active_call or active_shipper_load or active_driver_reservation:
+        if active_call or active_shipper_load or active_linked_reservation:
             raise HTTPException(
                 status_code=409,
                 detail="Erasure is blocked while this person has an active call or is attached to open, active or disputed freight work.",
