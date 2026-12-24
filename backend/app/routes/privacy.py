@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal, require_dispatcher, require_operator, require_owner
 from app.db import get_db
-from app.models.audit_event import AuditEvent
 from app.models.privacy_request import PrivacyRequest
 from app.schemas.privacy import (
     PrivacyRequestCreate,
@@ -143,10 +142,15 @@ async def export_subject_data(
 ):
     if actor.role not in {"owner", "auditor"}:
         raise HTTPException(status_code=403, detail="Privacy export permission required.")
+
     await db.rollback()
     async with db.begin():
+        # Serialize export, rejection and erasure decisions for this case. A replay
+        # after a successful export observes the committed terminal status.
         row = (await db.execute(
-            select(PrivacyRequest).where(PrivacyRequest.id == request_id).with_for_update()
+            select(PrivacyRequest)
+            .where(PrivacyRequest.id == request_id)
+            .with_for_update()
         )).scalar_one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Privacy request not found.")
@@ -157,8 +161,6 @@ async def export_subject_data(
         if row.status in {"fulfilled", "rejected"}:
             raise HTTPException(status_code=409, detail="This privacy request is already closed.")
 
-        # Serialize export with new subject records and an erasure operation.
-        await lock_sms_phone(db, row.subject_phone)
         export = await build_subject_export(db, row.subject_phone)
         row.status = "fulfilled"
         row.completed_at = datetime.now(timezone.utc)
@@ -177,8 +179,8 @@ async def export_subject_data(
             },
             request=request,
         )
-    return export
 
+    return export
 
 @router.post("/{request_id}/erase")
 async def erase_subject_data(
