@@ -14,7 +14,7 @@ class AuditEvent(IdMixin, CreatedAtMixin, Base):
     )
 
     actor_operator_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("operators.id", ondelete="SET NULL")
+        String(36), ForeignKey("operators.id", ondelete="SET NULL", name="fk_audit_events_operator")
     )
     actor_email: Mapped[str] = mapped_column(String(254), nullable=False)
     action: Mapped[str] = mapped_column(String(80), nullable=False)

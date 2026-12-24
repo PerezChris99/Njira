@@ -85,8 +85,8 @@ async def test_cancelling_reserved_load_cancels_reservation_and_queues_notices(
     )
     assert reservation is not None
 
-    cancelled = await cancel_load(db_session, load.id)
-    await cancel_load(db_session, load.id)  # replay must not duplicate the notices
+    cancelled = await cancel_load(db_session, load.id, reason="Shipper requested cancellation.")
+    await cancel_load(db_session, load.id, reason="Repeated cancellation request.")  # replay must not duplicate the notices
 
     stored_load = await db_session.get(Load, load.id)
     stored_reservation = await db_session.get(Reservation, reservation.id)
@@ -107,8 +107,8 @@ async def test_cancelling_reserved_load_cancels_reservation_and_queues_notices(
 async def test_cancelling_open_load_is_idempotent_and_sends_no_sms(db_session):
     load = await create_load(db_session, load_payload(), "load-post:retry-0004")
 
-    await cancel_load(db_session, load.id)
-    await cancel_load(db_session, load.id)
+    await cancel_load(db_session, load.id, reason="Load posting withdrawn.")
+    await cancel_load(db_session, load.id, reason="Repeated cancellation request.")
 
     count = (await db_session.execute(select(func.count()).select_from(SmsLog))).scalar_one()
     stored = await db_session.get(Load, load.id)

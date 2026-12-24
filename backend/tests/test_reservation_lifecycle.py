@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from app.auth import OperatorPrincipal
 from app.models.audit_event import AuditEvent
@@ -66,12 +67,12 @@ async def test_complete_confirmed_reservation_is_atomic_and_audited(db_session):
     await db_session.refresh(load)
     await db_session.refresh(reservation)
     messages = (await db_session.execute(
-        __import__("sqlalchemy").select(SmsLog).where(
+        select(SmsLog).where(
             SmsLog.idempotency_key.like(f"reservation-complete:{reservation.id}:%")
         )
     )).scalars().all()
     audit = (await db_session.execute(
-        __import__("sqlalchemy").select(AuditEvent).where(
+        select(AuditEvent).where(
             AuditEvent.action == "reservation.complete",
             AuditEvent.entity_id == reservation.id,
         )
@@ -158,4 +159,81 @@ async def test_completion_cannot_be_applied_to_open_or_reserved_load(db_session)
     )
     with pytest.raises(HTTPException) as error:
         await transition_reservation(db_session, load.id, "complete", actor, None)
+    assert error.value.status_code == 409
+
+
+
+@pytest.mark.asyncio
+async def test_no_show_can_be_disputed_and_replayed_without_duplicate_events(db_session):
+    load, reservation, actor = await make_context(
+        db_session, status="confirmed", pickup_delta_minutes=-120
+    )
+
+    first_no_show = await transition_reservation(
+        db_session, load.id, "no_show", actor, None,
+        reason="Driver did not arrive at the agreed pickup location.",
+    )
+    replayed_no_show = await transition_reservation(
+        db_session, load.id, "no_show", actor, None,
+    )
+    assert first_no_show.status == "no_show"
+    assert replayed_no_show.status == "no_show"
+
+    no_show_sms = (await db_session.execute(
+        select(SmsLog).where(
+            SmsLog.idempotency_key.like(f"reservation-no_show:{reservation.id}:%")
+        )
+    )).scalars().all()
+    no_show_audit = (await db_session.execute(
+        select(AuditEvent).where(
+            AuditEvent.action == "reservation.no_show",
+            AuditEvent.entity_id == reservation.id,
+        )
+    )).scalars().all()
+    assert len(no_show_sms) == 2
+    assert len(no_show_audit) == 1
+
+    disputed = await transition_reservation(
+        db_session,
+        load.id,
+        "dispute",
+        actor,
+        None,
+        reason="The driver disputes the recorded no-show and provided arrival evidence.",
+    )
+    replayed_dispute = await transition_reservation(
+        db_session, load.id, "dispute", actor, None,
+    )
+    assert disputed.status == "disputed"
+    assert replayed_dispute.status == "disputed"
+
+    dispute_sms = (await db_session.execute(
+        select(SmsLog).where(
+            SmsLog.idempotency_key.like(f"reservation-dispute:{reservation.id}:%")
+        )
+    )).scalars().all()
+    dispute_audit = (await db_session.execute(
+        select(AuditEvent).where(
+            AuditEvent.action == "reservation.dispute",
+            AuditEvent.entity_id == reservation.id,
+        )
+    )).scalars().all()
+    assert len(dispute_sms) == 2
+    assert len(dispute_audit) == 1
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_hold_cannot_be_marked_no_show(db_session):
+    load, reservation, actor = await make_context(
+        db_session, status="reserved", pickup_delta_minutes=-120
+    )
+    with pytest.raises(HTTPException) as error:
+        await transition_reservation(
+            db_session,
+            load.id,
+            "no_show",
+            actor,
+            None,
+            reason="Driver did not arrive for pickup.",
+        )
     assert error.value.status_code == 409

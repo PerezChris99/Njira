@@ -10,6 +10,7 @@ from app.models.reservation import Reservation
 from app.services.audit_service import record_audit
 from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
+from app.services.transaction_lock_service import lock_load_operation
 from app.time_utils import as_utc
 
 NO_SHOW_GRACE_MINUTES = 60
@@ -23,9 +24,6 @@ async def _notify_participants(
     event_key: str,
     message: str,
 ) -> None:
-    recipients = sorted({reservation.driver_phone, load.shipper_phone})
-    for phone in recipients:
-        await lock_sms_phone(db, phone)
     for role, phone in (("driver", reservation.driver_phone), ("shipper", load.shipper_phone)):
         await enqueue_sms(
             db,
@@ -48,17 +46,55 @@ async def transition_reservation(
     """Apply one audited, transactional freight reservation state transition."""
     await db.rollback()
     async with db.begin():
+        await lock_load_operation(db, load_id)
+        preview = (await db.execute(
+            select(Load.shipper_phone, Load.status).where(Load.id == load_id)
+        )).one_or_none()
+        if preview is None:
+            raise HTTPException(status_code=404, detail="Load not found.")
+        reservation_preview = (await db.execute(
+            select(Reservation.driver_phone, Reservation.status)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed", "completed", "no_show", "cancelled", "disputed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
+        )).one_or_none()
+        if reservation_preview is None:
+            raise HTTPException(status_code=409, detail="This load has no reservation.")
+
+        for phone in sorted({preview.shipper_phone, reservation_preview.driver_phone}):
+            await lock_sms_phone(db, phone)
+
         load = (await db.execute(
             select(Load).where(Load.id == load_id).with_for_update()
         )).scalar_one_or_none()
         if load is None:
             raise HTTPException(status_code=404, detail="Load not found.")
+        if load.shipper_phone != preview.shipper_phone:
+            raise HTTPException(status_code=409, detail="Load contact changed; refresh and retry.")
 
         reservation = (await db.execute(
-            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+            select(Reservation)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed", "completed", "no_show", "cancelled", "disputed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
+            .with_for_update()
         )).scalar_one_or_none()
-        if reservation is None:
-            raise HTTPException(status_code=409, detail="This load has no reservation.")
+        if (
+            reservation is None
+            or reservation.driver_phone != reservation_preview.driver_phone
+        ):
+            raise HTTPException(status_code=409, detail="Reservation participants changed; refresh and retry.")
+        if load.status != reservation.status:
+            raise HTTPException(
+                status_code=409,
+                detail="Load and reservation states are inconsistent; investigate before proceeding.",
+            )
 
         now = datetime.now(timezone.utc)
         event_message = ""
@@ -80,10 +116,12 @@ async def transition_reservation(
             )
 
         elif action == "no_show":
+            if reservation.status == "no_show" and load.status == "no_show":
+                return load
             if not reason or len(reason.strip()) < 5:
                 raise HTTPException(status_code=422, detail="A no-show reason of at least five characters is required.")
-            if reservation.status not in {"reserved", "confirmed"} or load.status not in {"reserved", "confirmed"}:
-                raise HTTPException(status_code=409, detail="Only an active reservation can be marked no-show.")
+            if reservation.status != "confirmed" or load.status != "confirmed":
+                raise HTTPException(status_code=409, detail="Only a confirmed reservation can be marked no-show.")
             eligible_at = as_utc(load.pickup_date) + timedelta(minutes=NO_SHOW_GRACE_MINUTES)
             if now < eligible_at:
                 raise HTTPException(
@@ -101,9 +139,12 @@ async def transition_reservation(
             )
 
         elif action == "dispute":
+            if reservation.status == "disputed" and load.status == "disputed":
+                return load
             if not reason or len(reason.strip()) < 10:
                 raise HTTPException(status_code=422, detail="A dispute reason of at least ten characters is required.")
-            if reservation.status not in {"reserved", "confirmed", "completed"}:
+            disputable_states = {"reserved", "confirmed", "completed", "no_show", "cancelled"}
+            if reservation.status not in disputable_states or load.status not in disputable_states:
                 raise HTTPException(status_code=409, detail="This reservation cannot enter dispute from its current state.")
             reservation.status = "disputed"
             reservation.disputed_at = now
@@ -116,10 +157,16 @@ async def transition_reservation(
             )
 
         elif action == "resolve":
-            if reservation.status != "disputed" or load.status != "disputed":
-                raise HTTPException(status_code=409, detail="Only a disputed reservation can be resolved.")
             if outcome not in {"completed", "cancelled"}:
                 raise HTTPException(status_code=422, detail="Resolution outcome must be completed or cancelled.")
+            if (
+                reservation.status == outcome
+                and load.status == outcome
+                and reservation.resolved_at is not None
+            ):
+                return load
+            if reservation.status != "disputed" or load.status != "disputed":
+                raise HTTPException(status_code=409, detail="Only a disputed reservation can be resolved.")
             if not reason or len(reason.strip()) < 10:
                 raise HTTPException(status_code=422, detail="A resolution explanation of at least ten characters is required.")
             if outcome == "completed":

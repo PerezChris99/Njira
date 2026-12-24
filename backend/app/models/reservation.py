@@ -20,6 +20,14 @@ class Reservation(IdMixin, Base):
         ),
         Index("ix_reservations_hold_expiry", "status", "hold_expires_at"),
         UniqueConstraint("call_sid", "load_id", name="uq_reservations_call_load"),
+        Index("ix_reservations_load_status_time", "load_id", "status", "reserved_at"),
+        Index(
+            "uq_reservations_one_active_per_load",
+            "load_id",
+            unique=True,
+            postgresql_where=text("status IN ('reserved','confirmed','disputed')"),
+            sqlite_where=text("status IN ('reserved','confirmed','disputed')"),
+        ),
         CheckConstraint(
             "status IN ('reserved','confirmed','cancelled','completed','no_show','disputed','expired')",
             name="ck_reservations_status",

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import api from "../services/api";
+import { useAuthStore } from "../store/useAuthStore";
 import StatusBadge from "../components/StatusBadge";
 
 const PAGE_SIZE = 25;
 
 export default function SmsOutboxPage() {
+  const operator = useAuthStore((state) => state.operator);
+  const canDispatch = ["owner", "dispatcher"].includes(operator?.role);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -53,7 +56,7 @@ export default function SmsOutboxPage() {
           : items.length ? (
             <div className="divide-y divide-line">
               {items.map((item) => (
-                <SmsOutboxItem key={item.id} item={item} onReconciled={() => refresh(false)} />
+                <SmsOutboxItem key={item.id} item={item} onReconciled={() => refresh(false)} canDispatch={canDispatch} />
               ))}
             </div>
           ) : (
@@ -83,7 +86,7 @@ export default function SmsOutboxPage() {
 }
 
 
-function SmsOutboxItem({ item, onReconciled }) {
+function SmsOutboxItem({ item, onReconciled, canDispatch }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -123,7 +126,7 @@ function SmsOutboxItem({ item, onReconciled }) {
               : "Not yet confirmed sent"}
           </p>
         </div>
-        {item.twilio_sid && (
+        {canDispatch && item.twilio_sid && (
           <button
             type="button"
             onClick={reconcile}

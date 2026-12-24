@@ -82,6 +82,7 @@ async def confirm_load(
 
     await db.rollback()
     async with db.begin():
+        await lock_load_operation(db, load_id)
         load = (await db.execute(
             select(Load).where(Load.id == load_id).with_for_update()
         )).scalar_one_or_none()
@@ -91,7 +92,14 @@ async def confirm_load(
             raise HTTPException(status_code=409, detail="Only reserved loads can be confirmed")
 
         reservation = (await db.execute(
-            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+            select(Reservation)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
+            .with_for_update()
         )).scalar_one_or_none()
         if reservation is None:
             raise HTTPException(status_code=409, detail="Reservation record is missing")

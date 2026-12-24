@@ -121,7 +121,7 @@ Before applying migration 0006 to an existing database, run a data preflight for
 No runtime result is claimed by this audit. The following evidence is still required against the exact merge candidate:
 
 1. Install backend dependencies; run compile/import checks, Ruff and the full pytest suite.
-2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0009; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
+2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0010; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
 3. Run the independent two-session PostgreSQL reservation tests, including competing callers and same-call retries.
 4. Install frontend dependencies and run the production Vite build; add and run browser tests for login, role-gated navigation, load posting, reservation completion/no-show/disputes, operator management, consent review and privacy requests.
 5. Validate `docker compose config`, apply migration `0010_reservation_hold_expiry` to PostgreSQL and build all images.

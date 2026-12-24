@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete
+from sqlalchemy import and_, delete, or_
 
 from app.config import get_settings
 from app.models.audit_event import AuditEvent
@@ -31,7 +31,10 @@ async def apply_retention(db, now: datetime | None = None) -> dict[str, int]:
         result = await db.execute(
             delete(SmsLog).where(
                 SmsLog.created_at < cutoff,
-                SmsLog.status.in_(RETAINABLE_SMS_STATES),
+                or_(
+                    SmsLog.status.in_(RETAINABLE_SMS_STATES),
+                    and_(SmsLog.status == "failed", SmsLog.twilio_sid.is_not(None)),
+                ),
             )
         )
         counts["sms_deleted"] = max(result.rowcount or 0, 0)

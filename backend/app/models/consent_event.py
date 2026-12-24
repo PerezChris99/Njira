@@ -24,7 +24,7 @@ class ConsentEvent(IdMixin, CreatedAtMixin, Base):
     )
 
     actor_operator_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("operators.id", ondelete="SET NULL")
+        String(36), ForeignKey("operators.id", ondelete="SET NULL", name="fk_consent_events_operator")
     )
     phone: Mapped[str] = mapped_column(String(20), nullable=False)
     purpose: Mapped[str] = mapped_column(String(32), nullable=False)

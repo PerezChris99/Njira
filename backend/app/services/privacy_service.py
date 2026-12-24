@@ -19,7 +19,9 @@ from app.services.sms_consent_service import lock_sms_phone
 
 REDACTED_PHONE = "+000000000000"
 REDACTED_CONSENT_PHONE = "[redacted]"
-_E164_PATTERN = re.compile(r"\+[1-9]\d{7,14}")
+_PHONE_PATTERN = re.compile(
+    r"(?<!\w)(?:\+[1-9](?:[\s().-]?\d){7,14}|0\d(?:[\s().-]?\d){7,11})(?!\w)"
+)
 
 
 def mask_phone(phone: str | None) -> str | None:
@@ -31,7 +33,7 @@ def mask_phone(phone: str | None) -> str | None:
 def _redact_embedded_phone_numbers(value: str | None) -> str | None:
     if value is None:
         return None
-    return _E164_PATTERN.sub("[redacted contact]", value)
+    return _PHONE_PATTERN.sub("[redacted contact]", value)
 
 
 async def build_subject_export(db: AsyncSession, phone: str) -> dict:
@@ -40,7 +42,10 @@ async def build_subject_export(db: AsyncSession, phone: str) -> dict:
         select(Load).where(Load.shipper_phone == phone).order_by(Load.created_at)
     )).scalars().all()
     reservations = (await db.execute(
-        select(Reservation).where(Reservation.driver_phone == phone).order_by(Reservation.reserved_at)
+        select(Reservation)
+        .join(Load, Load.id == Reservation.load_id)
+        .where(or_(Reservation.driver_phone == phone, Load.shipper_phone == phone))
+        .order_by(Reservation.reserved_at)
     )).scalars().all()
     calls = (await db.execute(
         select(Call).where(Call.caller_phone == phone).order_by(Call.created_at)
@@ -162,8 +167,13 @@ async def anonymize_subject(
     phone = privacy_request.subject_phone
     if not phone or privacy_request.request_type != "erasure":
         raise HTTPException(status_code=409, detail="This is not an open erasure request.")
-    if privacy_request.identity_verified_at is None:
-        raise HTTPException(status_code=409, detail="Verify the requester's identity before erasure.")
+    if (
+        privacy_request.identity_verified_at is None
+        or privacy_request.identity_verification_method is None
+        or privacy_request.identity_verification_reference is None
+        or privacy_request.identity_verified_by_operator_id is None
+    ):
+        raise HTTPException(status_code=409, detail="Record identity verification method and evidence before erasure.")
 
     await db.rollback()
     async with db.begin():
@@ -173,20 +183,37 @@ async def anonymize_subject(
         privacy_row = (await db.execute(
             select(PrivacyRequest).where(PrivacyRequest.id == privacy_request.id).with_for_update()
         )).scalar_one_or_none()
-        if privacy_row is None or privacy_row.status not in {"received", "in_review"} or privacy_row.subject_phone != phone:
+        if (
+            privacy_row is None
+            or privacy_row.status not in {"received", "in_review"}
+            or privacy_row.subject_phone != phone
+            or privacy_row.identity_verified_at is None
+            or privacy_row.identity_verification_method is None
+            or privacy_row.identity_verification_reference is None
+            or privacy_row.identity_verified_by_operator_id is None
+        ):
             raise HTTPException(status_code=409, detail="Privacy request changed; refresh before proceeding.")
 
+        active_call = (await db.execute(
+            select(Call.id).where(
+                Call.caller_phone == phone,
+                Call.outcome == "in_progress",
+            ).limit(1)
+        )).scalar_one_or_none()
         active_shipper_load = (await db.execute(
             select(Load.id).where(
                 Load.shipper_phone == phone,
                 Load.status.in_(["open", "reserved", "confirmed", "disputed"]),
             ).limit(1)
         )).scalar_one_or_none()
-        active_driver_reservation = (await db.execute(
+        active_linked_reservation = (await db.execute(
             select(Reservation.id)
             .join(Load, Load.id == Reservation.load_id)
             .where(
-                Reservation.driver_phone == phone,
+                or_(
+                    Reservation.driver_phone == phone,
+                    Load.shipper_phone == phone,
+                ),
                 or_(
                     Reservation.status.in_(["reserved", "confirmed", "disputed"]),
                     Load.status.in_(["open", "reserved", "confirmed", "disputed"]),
@@ -194,10 +221,10 @@ async def anonymize_subject(
             )
             .limit(1)
         )).scalar_one_or_none()
-        if active_shipper_load or active_driver_reservation:
+        if active_call or active_shipper_load or active_linked_reservation:
             raise HTTPException(
                 status_code=409,
-                detail="Erasure is blocked while this person is attached to an open, active or disputed freight transaction.",
+                detail="Erasure is blocked while this person has an active call or is attached to open, active or disputed freight work.",
             )
 
         suppression_exists = await db.get(SmsOptOut, phone) is not None
@@ -211,9 +238,19 @@ async def anonymize_subject(
             )
         )).rowcount or 0, 0)
 
+        linked_reservation_ids = (
+            select(Reservation.id)
+            .join(Load, Load.id == Reservation.load_id)
+            .where(or_(Reservation.driver_phone == phone, Load.shipper_phone == phone))
+        )
         counts["reservations"] = max((await db.execute(
-            update(Reservation).where(Reservation.driver_phone == phone).values(
-                driver_phone=REDACTED_PHONE,
+            update(Reservation)
+            .where(Reservation.id.in_(linked_reservation_ids))
+            .values(
+                driver_phone=case(
+                    (Reservation.driver_phone == phone, REDACTED_PHONE),
+                    else_=Reservation.driver_phone,
+                ),
                 cancellation_reason=None,
                 no_show_reason=None,
                 dispute_reason=None,
@@ -221,11 +258,10 @@ async def anonymize_subject(
             )
         )).rowcount or 0, 0)
 
+        # Voice-call details and alert preferences are not freight transaction
+        # evidence. Delete them after verifying no active call is running.
         counts["calls"] = max((await db.execute(
-            update(Call).where(Call.caller_phone == phone).values(
-                caller_phone=REDACTED_PHONE,
-                transcript_summary=None,
-            )
+            delete(Call).where(Call.caller_phone == phone)
         )).rowcount or 0, 0)
 
         counts["sms_messages"] = max((await db.execute(
@@ -245,10 +281,7 @@ async def anonymize_subject(
         )).rowcount or 0, 0)
 
         counts["load_alerts"] = max((await db.execute(
-            update(LoadAlert).where(LoadAlert.phone == phone).values(
-                phone=REDACTED_PHONE,
-                active=False,
-            )
+            delete(LoadAlert).where(LoadAlert.phone == phone)
         )).rowcount or 0, 0)
 
         counts["consent_events"] = max((await db.execute(
@@ -258,6 +291,7 @@ async def anonymize_subject(
         )).rowcount or 0, 0)
 
         privacy_row.subject_phone = None
+        privacy_row.requester_notes = "Redacted after verified data erasure."
         privacy_row.status = "fulfilled"
         privacy_row.completed_at = datetime.now(timezone.utc)
         privacy_row.suppression_record_retained = suppression_exists

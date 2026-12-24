@@ -131,9 +131,11 @@ export default function LoadCard({ load, onUpdated, canDispatch = false }) {
       )}
       {canDispatch && activeReservation && (
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <button type="button" onClick={markNoShow} disabled={Boolean(busy)} className="button-secondary justify-center disabled:opacity-60">
-            {busy === "no-show" ? "Saving…" : "Mark no-show"}
-          </button>
+          {currentLoad.status === "confirmed" ? (
+            <button type="button" onClick={markNoShow} disabled={Boolean(busy)} className="button-secondary justify-center disabled:opacity-60">
+              {busy === "no-show" ? "Saving…" : "Mark no-show"}
+            </button>
+          ) : <span />}
           <button type="button" onClick={openDispute} disabled={Boolean(busy)} className="button-secondary justify-center disabled:opacity-60">
             {busy === "dispute" ? "Saving…" : "Open dispute"}
           </button>
@@ -157,6 +159,11 @@ export default function LoadCard({ load, onUpdated, canDispatch = false }) {
       {canDispatch && currentLoad.status === "open" && (
         <button type="button" onClick={cancelListing} disabled={Boolean(busy)} className="button-secondary mt-4 w-full justify-center disabled:opacity-60">
           {busy === "cancel" ? "Cancelling…" : "Cancel load"}
+        </button>
+      )}
+      {canDispatch && ["completed", "no_show", "cancelled"].includes(currentLoad.status) && (
+        <button type="button" onClick={openDispute} disabled={Boolean(busy)} className="button-secondary mt-4 w-full justify-center disabled:opacity-60">
+          {busy === "dispute" ? "Opening…" : "Open dispute"}
         </button>
       )}
       {canDispatch && currentLoad.status === "disputed" && (

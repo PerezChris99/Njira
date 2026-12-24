@@ -27,6 +27,9 @@ async def test_access_export_is_one_shot_and_closes_privacy_case(db_session):
         status="in_review",
         channel="operator",
         identity_verified_at=datetime.now(timezone.utc),
+        identity_verification_method="verified_callback",
+        identity_verification_reference="callback-case-privacy-001",
+        identity_verified_by_operator_id=operator.id,
         received_by_operator_id=operator.id,
     )
     db_session.add(privacy_request)

@@ -9,7 +9,6 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.auth import OperatorPrincipal
-from app.models.audit_event import AuditEvent
 from app.models.operator import Operator
 from app.routes.governance import update_operator
 from app.schemas.operator import OperatorUpdate
@@ -73,7 +72,7 @@ async def test_concurrent_owner_demotions_cannot_remove_every_active_owner():
             demote(actors[1], first.id),
         )
         assert outcomes.count("updated") == 1
-        assert outcomes.count(409) == 1
+        assert outcomes.count(403) == 1
 
         async with factory() as verify:
             active_owners = await verify.scalar(
@@ -87,9 +86,6 @@ async def test_concurrent_owner_demotions_cannot_remove_every_active_owner():
     finally:
         if ids:
             async with factory() as cleanup:
-                await cleanup.execute(
-                    delete(AuditEvent).where(AuditEvent.entity_id.in_(ids))
-                )
                 await cleanup.execute(delete(Operator).where(Operator.id.in_(ids)))
                 await cleanup.commit()
         await engine.dispose()

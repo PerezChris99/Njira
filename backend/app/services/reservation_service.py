@@ -8,9 +8,10 @@ from app.config import get_settings
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms_opt_out import SmsOptOut
-from app.time_utils import as_utc
 from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
+from app.services.transaction_lock_service import lock_load_operation
+from app.time_utils import as_utc
 
 
 class ReservationSmsConsentError(Exception):
@@ -30,16 +31,29 @@ async def reserve_load(
     if not _valid_e164(driver_phone):
         return None
 
-    # Lock order is always Load -> Reservation, matching confirmation/cancellation.
-    # This serializes duplicate turns for the same call as well as competing drivers.
+    # Global lock order for consent-sensitive operations is:
+    # recipient advisory locks (sorted) -> load row -> reservation row.
+    # Privacy erasure takes the same phone lock before updating these rows.
     await db.rollback()
     async with db.begin():
+        await lock_load_operation(db, load_id)
+        expected_shipper_phone = (await db.execute(
+            select(Load.shipper_phone).where(Load.id == load_id)
+        )).scalar_one_or_none()
+        if expected_shipper_phone is None:
+            return None
+
+        for phone in sorted({driver_phone, expected_shipper_phone}):
+            await lock_sms_phone(db, phone)
+
         load = (
             await db.execute(
                 select(Load).where(Load.id == load_id).with_for_update()
             )
         ).scalar_one_or_none()
-        if load is None:
+        if load is None or load.shipper_phone != expected_shipper_phone:
+            # A concurrent verified erasure may have redacted the shipper after the
+            # initial lookup; never reserve against a stale recipient identity.
             return None
 
         existing = (
@@ -66,10 +80,6 @@ async def reserve_load(
         ):
             return None
 
-        # A booking requires both participants to be eligible for transactional SMS.
-        # The shared per-phone advisory locks serialize this check with STOP/START.
-        for phone in sorted({driver_phone, load.shipper_phone}):
-            await lock_sms_phone(db, phone)
         if await db.get(SmsOptOut, driver_phone) or await db.get(SmsOptOut, load.shipper_phone):
             raise ReservationSmsConsentError(
                 "A driver or shipper number is opted out of SMS notifications."

@@ -63,11 +63,32 @@ export default function GovernancePage() {
   };
 
   const verify = async (item) => {
+    const method = window.prompt(
+      "Verification method: government_id, verified_callback, in_person, known_contact, or other"
+    );
+    if (method === null) return;
+    const normalizedMethod = method.trim().toLowerCase();
+    const allowedMethods = ["government_id", "verified_callback", "in_person", "known_contact", "other"];
+    if (!allowedMethods.includes(normalizedMethod)) {
+      setError("Choose one of the listed verification methods.");
+      return;
+    }
+    const evidenceReference = window.prompt(
+      "Enter a non-sensitive evidence reference (do not enter a full ID number or secret)."
+    );
+    if (evidenceReference === null) return;
+    if (evidenceReference.trim().length < 3) {
+      setError("An evidence reference of at least three characters is required.");
+      return;
+    }
     setError("");
     setNotice("");
     try {
-      await api.post(`/api/privacy/requests/${item.id}/verify`);
-      setNotice("Identity verification recorded.");
+      await api.post(`/api/privacy/requests/${item.id}/verify`, {
+        verification_method: normalizedMethod,
+        evidence_reference: evidenceReference.trim(),
+      });
+      setNotice("Identity verification evidence recorded.");
       await refresh();
     } catch (err) {
       setError(err.response?.data?.detail || "Could not verify the requester.");
@@ -173,7 +194,7 @@ export default function GovernancePage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold">{item.request_type} · {item.subject_phone || "Redacted"}</span><span className="rounded-full bg-gray-100 px-2 py-1 text-[10px] font-bold uppercase text-gray-700">{item.status.replaceAll("_"," ")}</span></div>
                       <p className="mt-1 text-[11px] text-muted">Received {new Date(item.created_at).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})} EAT · {item.channel}</p>
-                      {item.identity_verified_at && <p className="mt-1 text-[11px] text-emerald-700">Identity verified</p>}
+                      {item.identity_verified_at && <p className="mt-1 text-[11px] text-emerald-700">Identity verified by {item.identity_verification_method} · evidence {item.identity_verification_reference}</p>}
                       {item.suppression_record_retained && <p className="mt-1 text-[11px] text-amber-700">STOP suppression record retained</p>}
                       {item.decision_notes && <p className="mt-1 text-xs text-muted">{item.decision_notes}</p>}
                     </div>

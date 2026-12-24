@@ -20,12 +20,18 @@ def upgrade():
         sa.Column("role", sa.String(length=24), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("token_version", sa.Integer(), nullable=False, server_default="0"),
         sa.UniqueConstraint("email", name="uq_operators_email"),
         sa.CheckConstraint(
             "role IN ('owner','dispatcher','viewer','auditor')",
             name="ck_operators_role",
         ),
     )
+
+    # ORM defaults populate this field; remove the temporary DDL default so
+    # schema metadata and database behavior stay aligned.
+    op.alter_column("operators", "is_active", server_default=None)
+    op.alter_column("operators", "token_version", server_default=None)
 
     op.create_table(
         "audit_events",
@@ -96,6 +102,13 @@ def upgrade():
         CREATE FUNCTION njia_reject_immutable_event_change()
         RETURNS trigger AS $$
         BEGIN
+            IF TG_OP = 'UPDATE'
+               AND TG_TABLE_NAME IN ('audit_events', 'consent_events')
+               AND OLD.actor_operator_id IS NOT NULL
+               AND NEW.actor_operator_id IS NULL
+               AND (to_jsonb(OLD) - 'actor_operator_id') = (to_jsonb(NEW) - 'actor_operator_id') THEN
+                RETURN NEW;
+            END IF;
             RAISE EXCEPTION 'Immutable evidence records cannot be updated or deleted';
         END;
         $$ LANGUAGE plpgsql

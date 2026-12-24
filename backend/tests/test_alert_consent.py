@@ -58,6 +58,14 @@ async def test_no_match_requires_explicit_sms_opt_in(db_session):
     )).scalar_one()
     assert "will send a text" in repeated_reply.lower()
     assert repeated_count == 1
+    repeated_voice_evidence = (await db_session.execute(
+        select(ConsentEvent).where(
+            ConsentEvent.source_ref == call_sid,
+            ConsentEvent.purpose == "load_alerts",
+            ConsentEvent.action == "granted",
+        )
+    )).scalars().all()
+    assert len(repeated_voice_evidence) == 1
 
     async def post_for(pickup_date, cargo):
         payload = LoadCreate(

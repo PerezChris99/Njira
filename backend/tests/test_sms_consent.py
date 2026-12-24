@@ -41,7 +41,8 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     ])
     await db_session.commit()
 
-    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    stop_sid = "SM" + ("9" * 32)
+    assert await apply_sms_keyword(db_session, phone, "STOP", stop_sid) == "opted_out"
     await db_session.commit()
 
     alert = (await db_session.execute(select(LoadAlert).where(LoadAlert.phone == phone))).scalar_one()
@@ -65,14 +66,22 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     assert provider_pending.status == "pending"
     assert provider_pending.twilio_sid == "SM" + ("3" * 32)
     # START clears global suppression but must not revive a pre-STOP claimed row.
-    assert await apply_sms_keyword(db_session, phone, "START") == "opted_in"
+    assert await apply_sms_keyword(db_session, phone, "START", "SM" + ("8" * 32)) == "opted_in"
     await db_session.commit()
     in_flight = next(row for row in messages if row.idempotency_key == "reservation:in-flight")
     assert await _row_ready_for_submission(db_session, in_flight.id, phone) is False
 
     # Duplicate STOP webhooks are idempotent.
-    assert await apply_sms_keyword(db_session, phone, "STOP") == "opted_out"
+    assert await apply_sms_keyword(db_session, phone, "STOP", stop_sid) == "opted_out"
     await db_session.commit()
+    repeated_revocations = (await db_session.execute(
+        select(ConsentEvent).where(
+            ConsentEvent.phone == phone,
+            ConsentEvent.action == "revoked",
+            ConsentEvent.source_ref == stop_sid,
+        )
+    )).scalars().all()
+    assert len(repeated_revocations) == 2
 
     blocked = await enqueue_sms(db_session, phone, "future message", "future-key")
     assert blocked.status == "cancelled"

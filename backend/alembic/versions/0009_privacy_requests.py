@@ -21,12 +21,20 @@ def upgrade():
         sa.Column("decision_notes", sa.Text(), nullable=True),
         sa.Column("received_by_operator_id", sa.String(length=36), nullable=True),
         sa.Column("identity_verified_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("identity_verification_method", sa.String(length=32), nullable=True),
+        sa.Column("identity_verification_reference", sa.String(length=128), nullable=True),
+        sa.Column("identity_verified_by_operator_id", sa.String(length=36), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("suppression_record_retained", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
             ["received_by_operator_id"], ["operators.id"],
             name="fk_privacy_requests_operator",
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["identity_verified_by_operator_id"], ["operators.id"],
+            name="fk_privacy_requests_verified_by",
             ondelete="SET NULL",
         ),
         sa.CheckConstraint(
@@ -41,7 +49,16 @@ def upgrade():
             "channel IN ('web','voice','sms','operator','email')",
             name="ck_privacy_requests_channel",
         ),
+        sa.CheckConstraint(
+            "identity_verification_method IS NULL OR identity_verification_method IN "
+            "('government_id','verified_callback','in_person','known_contact','other')",
+            name="ck_privacy_requests_verification_method",
+        ),
     )
+    # Let SQLAlchemy/Pydantic defaults provide these values consistently.
+    op.alter_column("privacy_requests", "status", server_default=None)
+    op.alter_column("privacy_requests", "suppression_record_retained", server_default=None)
+
     op.create_index(
         "ix_privacy_requests_status_created",
         "privacy_requests",
@@ -59,6 +76,13 @@ def upgrade():
         CREATE OR REPLACE FUNCTION njira_reject_immutable_event_change()
         RETURNS trigger AS $$
         BEGIN
+            IF TG_OP = 'UPDATE'
+               AND TG_TABLE_NAME IN ('audit_events', 'consent_events')
+               AND OLD.actor_operator_id IS NOT NULL
+               AND NEW.actor_operator_id IS NULL
+               AND (to_jsonb(OLD) - 'actor_operator_id') = (to_jsonb(NEW) - 'actor_operator_id') THEN
+                RETURN NEW;
+            END IF;
             IF TG_OP = 'UPDATE'
                AND TG_TABLE_NAME = 'consent_events'
                AND OLD.phone <> '[redacted]'
