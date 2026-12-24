@@ -193,3 +193,32 @@ async def test_erasure_is_blocked_for_active_shipper_load(db_session):
     assert error.value.status_code == 409
     await db_session.refresh(load)
     assert load.shipper_phone == SUBJECT
+
+
+
+@pytest.mark.asyncio
+async def test_erasure_is_blocked_while_subject_has_an_active_voice_call(db_session):
+    actor = await setup_operator(db_session)
+    call = Call(
+        call_sid="CA-privacy-active-call",
+        caller_phone=SUBJECT,
+        outcome="in_progress",
+    )
+    request = PrivacyRequest(
+        subject_phone=SUBJECT,
+        request_type="erasure",
+        status="in_review",
+        channel="operator",
+        identity_verified_at=datetime.now(timezone.utc),
+        received_by_operator_id=actor.id,
+    )
+    db_session.add_all([call, request])
+    await db_session.commit()
+
+    with pytest.raises(HTTPException) as error:
+        await anonymize_subject(db_session, request, actor, None)
+
+    assert error.value.status_code == 409
+    await db_session.refresh(call)
+    assert call.caller_phone == SUBJECT
+    assert call.outcome == "in_progress"
