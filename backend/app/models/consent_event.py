@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, JSON, String
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
@@ -10,7 +10,18 @@ class ConsentEvent(IdMixin, CreatedAtMixin, Base):
     """Append-only evidence of a consent grant or withdrawal."""
 
     __tablename__ = "consent_events"
-    __table_args__ = (Index("ix_consent_phone_purpose_time", "phone", "purpose", "occurred_at"),)
+    __table_args__ = (
+        Index("ix_consent_phone_purpose_time", "phone", "purpose", "occurred_at"),
+        CheckConstraint(
+            "purpose IN ('transactional_sms','load_alerts')",
+            name="ck_consent_events_purpose",
+        ),
+        CheckConstraint("action IN ('granted','revoked')", name="ck_consent_events_action"),
+        CheckConstraint(
+            "channel IN ('web','voice','sms','operator','migration')",
+            name="ck_consent_events_channel",
+        ),
+    )
 
     actor_operator_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("operators.id", ondelete="SET NULL")
