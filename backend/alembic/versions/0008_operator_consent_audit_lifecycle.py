@@ -57,6 +57,7 @@ def upgrade():
         "consent_events",
         sa.Column("id", sa.String(length=36), primary_key=True, nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("actor_operator_id", sa.String(length=36), nullable=True),
         sa.Column("phone", sa.String(length=20), nullable=False),
         sa.Column("purpose", sa.String(length=32), nullable=False),
         sa.Column("action", sa.String(length=16), nullable=False),
@@ -66,6 +67,11 @@ def upgrade():
         sa.Column("source_ref", sa.String(length=128), nullable=True),
         sa.Column("metadata_json", sa.JSON(), nullable=False),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["actor_operator_id"], ["operators.id"],
+            name="fk_consent_events_operator",
+            ondelete="SET NULL",
+        ),
         sa.CheckConstraint(
             "purpose IN ('transactional_sms','load_alerts')",
             name="ck_consent_events_purpose",
@@ -85,15 +91,35 @@ def upgrade():
         ["phone", "purpose", "occurred_at"],
     )
 
+    # Audit and consent records are evidence, not mutable application state.
+    op.execute("""
+        CREATE FUNCTION njia_reject_immutable_event_change()
+        RETURNS trigger AS $
+        BEGIN
+            RAISE EXCEPTION 'Immutable evidence records cannot be updated or deleted';
+        END;
+        $ LANGUAGE plpgsql
+    """)
+    op.execute("""
+        CREATE TRIGGER trg_audit_events_immutable
+        BEFORE UPDATE OR DELETE ON audit_events
+        FOR EACH ROW EXECUTE FUNCTION njira_reject_immutable_event_change()
+    """)
+    op.execute("""
+        CREATE TRIGGER trg_consent_events_immutable
+        BEFORE UPDATE OR DELETE ON consent_events
+        FOR EACH ROW EXECUTE FUNCTION njira_reject_immutable_event_change()
+    """)
+
     # Do not fabricate wording for historical checkbox records. Mark them as
     # legacy assertions and preserve their original load/alert record references.
     op.execute("""
         INSERT INTO consent_events (
-            id, created_at, occurred_at, phone, purpose, action, channel,
+            id, created_at, occurred_at, actor_operator_id, phone, purpose, action, channel,
             wording_version, wording, source_ref, metadata_json
         )
         SELECT
-            gen_random_uuid()::text, now(), now(), shipper_phone,
+            gen_random_uuid()::text, now(), now(), NULL, shipper_phone,
             'transactional_sms', 'granted', 'migration',
             'legacy-boolean-v0',
             'Legacy load record stored a shipper SMS-consent boolean. Exact disclosure wording and capture provenance were not retained.',
@@ -108,7 +134,7 @@ def upgrade():
             wording_version, wording, source_ref, metadata_json
         )
         SELECT
-            gen_random_uuid()::text, now(), now(), phone,
+            gen_random_uuid()::text, now(), now(), NULL, phone,
             'load_alerts', 'granted', 'migration',
             'legacy-alert-v0',
             'Legacy active load-alert subscription existed. Exact spoken disclosure wording and call-session provenance were not retained.',
@@ -168,6 +194,9 @@ def downgrade():
     ):
         op.drop_column("reservations", column)
 
+    op.execute("DROP TRIGGER IF EXISTS trg_consent_events_immutable ON consent_events")
+    op.execute("DROP TRIGGER IF EXISTS trg_audit_events_immutable ON audit_events")
+    op.execute("DROP FUNCTION IF EXISTS njira_reject_immutable_event_change()")
     op.drop_index("ix_consent_phone_purpose_time", table_name="consent_events")
     op.drop_table("consent_events")
     op.drop_index("ix_audit_events_actor_time", table_name="audit_events")
