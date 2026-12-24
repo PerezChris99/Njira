@@ -11,12 +11,21 @@ export const useAuthStore = create((set, get) => ({
   operator: null,
   loading: false,
   initialized: false,
+  mfaRequired: false,
   error: "",
 
-  login: async (email, password) => {
+  login: async (email, password, mfaCode = "") => {
     set({ loading: true, error: "" });
     try {
-      const { data } = await api.post("/api/auth/token", { email, password });
+      const payload = { email, password };
+      if (mfaCode) payload.mfa_code = mfaCode;
+      const { data } = await api.post("/api/auth/token", payload);
+
+      if (data.mfa_required) {
+        set({ loading: false, mfaRequired: true, error: "" });
+        return { mfaRequired: true };
+      }
+
       sessionStorage.setItem("njira_access_token", data.access_token);
       set({
         token: data.access_token,
@@ -24,15 +33,24 @@ export const useAuthStore = create((set, get) => ({
           email: data.email,
           full_name: data.full_name,
           role: data.role,
+          mfa_enabled: data.mfa_enabled,
+          mfa_setup_only: data.mfa_setup_only || false,
         },
         loading: false,
         initialized: true,
+        mfaRequired: false,
         error: "",
       });
-      return true;
-    } catch {
-      set({ loading: false, error: "The email or password was not accepted." });
-      return false;
+      return {
+        success: true,
+        mfaEnrollmentRequired: data.mfa_enrollment_required || false,
+      };
+    } catch (err) {
+      set({
+        loading: false,
+        error: err.response?.data?.detail || "The email, password or MFA code was not accepted.",
+      });
+      return { success: false };
     }
   },
 
@@ -44,7 +62,7 @@ export const useAuthStore = create((set, get) => ({
     }
     try {
       const { data } = await api.get("/api/auth/me");
-      set({ operator: data, initialized: true });
+      set({ operator: data, initialized: true, mfaRequired: false });
       return data;
     } catch {
       set({ token: "", operator: null, initialized: true });
@@ -55,6 +73,6 @@ export const useAuthStore = create((set, get) => ({
 
   logout: () => {
     try { sessionStorage.removeItem("njira_access_token"); } catch { /* storage may be disabled */ }
-    set({ token: "", operator: null, error: "", initialized: true });
+    set({ token: "", operator: null, error: "", initialized: true, mfaRequired: false });
   },
 }));

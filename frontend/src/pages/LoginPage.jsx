@@ -6,15 +6,18 @@ import { useAuthStore } from "../store/useAuthStore";
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const token = useAuthStore((state) => state.token);
   const login = useAuthStore((state) => state.login);
   const loading = useAuthStore((state) => state.loading);
   const error = useAuthStore((state) => state.error);
-  if (token) return <Navigate to="/dashboard" replace />;
+  const mfaRequired = useAuthStore((state) => state.mfaRequired);
+  const operator = useAuthStore((state) => state.operator);
+  if (token) return <Navigate to={operator?.mfa_setup_only ? "/security" : "/dashboard"} replace />;
 
   const submit = async (event) => {
     event.preventDefault();
-    await login(email.trim(), password);
+    await login(email.trim(), password, mfaRequired ? mfaCode.trim() : "");
   };
 
   return (
@@ -39,8 +42,15 @@ export default function LoginPage() {
           <form onSubmit={submit} className="surface mt-8 space-y-5 p-6 sm:p-8">
             <div><label className="label" htmlFor="email">Email address</label><input id="email" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="field" placeholder="operator@example.com" /></div>
             <div><label className="label" htmlFor="password">Password</label><div className="relative"><LockKeyhole size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input id="password" type="password" autoComplete="current-password" required maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} className="field pl-10" placeholder="Your password" /></div></div>
+            {mfaRequired && (
+              <div>
+                <label className="label" htmlFor="mfa-code">Authenticator or recovery code</label>
+                <input id="mfa-code" type="text" autoComplete="one-time-code" inputMode="text" required maxLength={32} value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} className="field" placeholder="6-digit code or recovery code" />
+                <p className="mt-1 text-xs text-muted">Use one saved recovery code if you cannot access your authenticator.</p>
+              </div>
+            )}
             {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-            <button type="submit" disabled={loading} className="button-primary w-full disabled:cursor-not-allowed disabled:opacity-60">{loading ? "Signing in…" : "Sign in"} <ArrowRight size={16} /></button>
+            <button type="submit" disabled={loading} className="button-primary w-full disabled:cursor-not-allowed disabled:opacity-60">{loading ? "Verifying…" : mfaRequired ? "Verify and sign in" : "Sign in"} <ArrowRight size={16} /></button>
           </form>
           <p className="mt-5 text-center text-xs leading-5 text-muted">Access is provisioned by the Njira operator. No public account registration.</p>
         </div>

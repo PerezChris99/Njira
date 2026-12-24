@@ -14,6 +14,7 @@ def production_values():
         "jwt_secret_key": "pY8!Jb2#Nq4$Vz6&Lm9@Tg3^Hs5*Rw7%",
         "admin_email": "ops@njira.io",
         "admin_password_hash": "$2b$12$" + ("a" * 53),
+        "mfa_encryption_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "twilio_account_sid": "AC" + ("a" * 32),
         "twilio_auth_token": "tW1l10-Auth-2A8!Q9#LmP4zX7?R5cDw8",
         "twilio_phone_number": "+256700000001",
@@ -27,6 +28,8 @@ def test_valid_production_configuration_passes_startup_validation():
     assert settings.app_env == "production"
     assert settings.twilio_validate_signature is True
     assert settings.cors_origin_list == ["https://dashboard.njira.io"]
+    assert settings.mfa_enforced is True
+    assert settings.mfa_required_role_list == {"owner"}
 
 
 @pytest.mark.parametrize(
@@ -38,13 +41,19 @@ def test_valid_production_configuration_passes_startup_validation():
         ({"jwt_secret_key": "x" * 64}, "unique JWT_SECRET_KEY"),
         ({"twilio_validate_signature": False}, "signature validation"),
         ({"cors_origins": "http://localhost:5173"}, "HTTPS dashboard origins"),
-        ({"database_url": "postgresql+asyncpg://njira:replace-me@postgres:5432/njira"}, "strong, non-placeholder database password"),
+        (
+            {"database_url": "postgresql+asyncpg://njira:replace-me@postgres:5432/njira"},
+            "strong, non-placeholder database password",
+        ),
         ({"public_base_url": "http://api.njira.io"}, "PUBLIC_BASE_URL must be HTTPS"),
         ({"public_base_url": "https://your-public-domain.example"}, "public HTTPS origin"),
         ({"cors_origins": "https://dashboard.example.com"}, "HTTPS dashboard origins"),
         ({"redis_url": "rediss://redis.example.com:6379/0"}, "real redis"),
 
         ({"admin_password_hash": ""}, "ADMIN_PASSWORD_HASH"),
+        ({"mfa_encryption_key": ""}, "MFA_ENCRYPTION_KEY"),
+        ({"mfa_encryption_key": "invalid"}, "MFA_ENCRYPTION_KEY"),
+        ({"mfa_required_roles": "dispatcher"}, "MFA_REQUIRED_ROLES"),
     ],
 )
 def test_unsafe_production_configuration_is_rejected(override, message):

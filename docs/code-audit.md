@@ -1,6 +1,6 @@
 # Njira — code-level audit
 
-**Audit date:** 22 December 2026  
+**Audit date:** 24 December 2026  
 **Audit scope:** repository source, API contracts, data models, Alembic migrations, operator frontend, Docker Compose and existing regression-test coverage.  
 **Audit type:** static/source review with corrective code changes. This is not an executed test report, penetration test, database migration rehearsal, provider certification or production sign-off.
 
@@ -28,7 +28,7 @@ The audit also corrected several correctness risks around duplicate load creatio
 | Consent suppression | Signed STOP/START webhook, persistent opt-out state, alert deactivation, per-recipient locks and append-only consent evidence for voice opt-in, operator-attested shipper consent and inbound keywords |
 | Operator dashboard | Database-backed owner/dispatcher/viewer/auditor roles, operator management, load board, calls, summary metrics, SMS reconciliation, audit and consent review, and privacy request workflow |
 | Application security | JWT authentication, bcrypt password verification, Twilio signature validation, Redis-backed rate limiting, request validation, masked caller phone in read models, CSP/security headers and production configuration guards |
-| Runtime packaging | PostgreSQL, Redis, API, SMS worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
+| Runtime packaging | PostgreSQL, Redis, API, SMS worker, reservation-maintenance worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
 | Database evolution | Alembic migrations through `0009_privacy_requests` |
 
 ## Code-level corrections made during this audit
@@ -59,7 +59,9 @@ The audit also corrected several correctness risks around duplicate load creatio
 - Added reservation completion, a 60-minute no-show grace rule, dispute opening and owner/dispatcher dispute resolution with reason requirements, participant outbox notices and audit events.
 - Added consent evidence for voice alert opt-in, shipper load-post assertions and STOP/START keywords; legacy assertions are backfilled with explicit provenance limitations rather than invented wording.
 - Added privacy request intake, owner identity verification, subject export with other-party contacts redacted and guarded erasure after active/disputed freight work is closed. An SMS STOP suppression entry is retained where needed to prevent later unsolicited messages.
-- Added configurable daily retention cleanup for old terminal call/SMS logs through a dedicated Compose worker and one-shot command. The defaults are disabled until the operator applies an approved retention policy. Audit, consent, load and reservation evidence is not purged by this job.
+- Added configurable one-shot retention cleanup for old terminal call/SMS logs. The defaults are disabled until the operator applies an approved retention policy. Audit, consent, load and reservation evidence is not purged by this job.
+- Added time-bounded reservation holds, transactional expiry, safe listing re-opening, immutable reservation history and active-only load uniqueness so later drivers can book released listings.
+- Added a continuously running reservation-maintenance worker and an operations-health endpoint/dashboard for uncertain SMS, queue backlog, stale holds, disputes and long-running calls.
 
 ## Important code still missing
 
@@ -68,7 +70,7 @@ These are not deployment tasks. They require additional application design and i
 ### 1. Complete reservation and freight lifecycle
 
 Reservation completion, no-show recording, disputes, resolution and reasoned cancellation now exist. Remaining work:
-- automated dispatch reminders/escalations for stale reservations;
+- automated dispatch reminders/escalations for confirmed reservations that remain stale;
 - a customer-visible shipment progress and proof-of-delivery process;
 - operational dispute SLAs, evidence attachments and escalation ownership.
 
@@ -78,7 +80,7 @@ An append-only ledger now records phone, purpose, action, wording/version, chann
 
 ### 3. Operator identity and authorization
 
-Database-backed operator accounts, owner/dispatcher/viewer/auditor roles, owner-managed account lifecycle and per-request database role checks now exist. MFA, SSO, recovery codes, session revocation UI, role-policy review and external identity-provider integration remain.
+Database-backed operator accounts, owner/dispatcher/viewer/auditor roles, owner-managed account lifecycle and per-request database role checks now exist. Authenticator-based TOTP MFA uses encrypted secrets, replay-checked codes, one-use recovery codes and restricted setup-only sessions. Staging/production owners must complete MFA before workspace access. Token-version checks revoke existing sessions after MFA changes, password resets, role changes and account activation changes. Enterprise SSO and formal role-policy review remain.
 
 ### 4. Privacy and data lifecycle
 
@@ -90,7 +92,7 @@ Messages with a Twilio SID can be reconciled against Twilio. A request whose out
 
 ### 6. Operational observability and administration
 
-The dashboard provides useful basic visibility, but it lacks a complete operational audit trail, alerting/metrics for worker backlog and failure rates, reservation intervention history, consent evidence review, and a guided workflow for all uncertain or exceptional states.
+The dashboard now exposes privacy-safe counters and alerts for uncertain/failed SMS, outbox backlog, stale reservation holds, disputes and long-running calls. Full metrics export, alert delivery to an on-call destination, SLOs, worker heartbeats and reservation intervention history remain.
 
 ### 7. Reproducible frontend delivery and automated UI coverage
 
@@ -102,13 +104,15 @@ The repository contains Docker Compose and deployment guidance, but not a finish
 
 ## Migration considerations
 
-Four migrations were added during the audit and readiness pass:
+Seven migrations were added during the audit and readiness pass:
 
 - `0006_operational_integrity`: load idempotency columns, database checks, active-alert uniqueness, operational indexes, and migration of ambiguous legacy SMS `sending` rows to `uncertain`.
 - `0007_expired_loads`: adds the `expired` load status.
 - `0008_operator_consent_audit_lifecycle`: creates operator/audit/consent tables, appends legacy consent assertions and expands reservation/load statuses.
 - `0009_privacy_requests`: creates privacy request cases and allows only a controlled phone redaction on immutable consent evidence.
-- `0010_reservation_holds`: adds reservation expiry timestamps and a partial unique index limiting each load to one active reservation while preserving historical reservations.
+- `0010_reservation_hold_expiry`: adds configurable reservation hold expiry and active-only reservation uniqueness so expired holds can be rebooked without deleting history.
+- `0011_operator_mfa`: adds encrypted TOTP secrets, MFA state, replay tracking and hashed recovery codes to operator accounts.
+- `0012_operator_token_version`: adds per-operator token versioning so MFA changes, password resets, role changes and activation changes revoke previously issued sessions.
 
 Before applying migration 0006 to an existing database, run a data preflight for legacy loads/alerts that violate the new capacity, price or distinct-route constraints. The migration deliberately does not silently rewrite invalid commercial records. Keep the SMS worker stopped during the status-splitting migration and reconcile the old `sending` rows using their provider records before any manual resend.
 
@@ -120,7 +124,7 @@ No runtime result is claimed by this audit. The following evidence is still requ
 2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0010; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
 3. Run the independent two-session PostgreSQL reservation tests, including competing callers and same-call retries.
 4. Install frontend dependencies and run the production Vite build; add and run browser tests for login, role-gated navigation, load posting, reservation completion/no-show/disputes, operator management, consent review and privacy requests.
-5. Validate `docker compose config` and build all images.
+5. Validate `docker compose config`, apply migration `0010_reservation_hold_expiry` to PostgreSQL and build all images.
 6. Use controlled numbers to verify a real PSTN call, ConversationRelay WSS signature, speech turn handling, reconnect, end callback and driver/shipper SMS delivery.
 7. Verify STOP/START through Twilio Advanced Opt-Out, including provider-side suppression and the application's own outbox/alert state.
 8. Measure Gemini extraction accuracy and latency, including deterministic fallback, against representative driver speech.
@@ -133,4 +137,4 @@ No runtime result is claimed by this audit. The following evidence is still requ
 
 The source is not yet a 100%-verified or commercially complete system. Some of the remaining items are runtime acceptance tests; others are genuine application capabilities and governance controls that have not yet been built. It would be misleading to say that only deployment and live testing remain.
 
-The next engineering milestone is now to validate the expanded operator, consent, privacy, retention and reservation lifecycle code against PostgreSQL and a browser runner, then close the remaining hold-expiry, MFA/SSO, legal-policy and customer-installation tasks before a controlled production acceptance run.
+The next engineering milestone is now to validate the expanded operator, consent, privacy, retention and reservation lifecycle code against PostgreSQL and a browser runner, then close the remaining SSO, dispatch escalation, proof-of-delivery, legal-policy and customer-installation tasks before a controlled production acceptance run.

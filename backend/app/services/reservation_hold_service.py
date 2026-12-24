@@ -1,104 +1,95 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.services.audit_service import record_audit
 from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
-from app.services.transaction_lock_service import lock_load_operation
 from app.time_utils import as_utc
 
-settings = get_settings()
 
+async def expire_stale_reservation_holds(
+    db: AsyncSession,
+    *,
+    now: datetime | None = None,
+    limit: int = 100,
+    load_id: str | None = None,
+) -> int:
+    """Expire abandoned, unconfirmed holds and safely release their loads.
 
-async def expire_stale_reservations(db, now: datetime | None = None) -> int:
-    """Release unconfirmed holds after the configured window, retaining history."""
+    Every mutation locks Load before Reservation, matching reserve/confirm/cancel
+    operations. A hold expiry is committed with its audit and participant notices.
+    """
+    if not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500")
+
     reference = now or datetime.now(timezone.utc)
-    cutoff = reference - timedelta(minutes=settings.reservation_hold_minutes)
-
-    await db.rollback()
     expired_count = 0
+    await db.rollback()
+
     async with db.begin():
-        candidates = (await db.execute(
-            select(Load.id)
-            .join(Reservation, Reservation.load_id == Load.id)
-            .where(
-                Load.status == "reserved",
-                Reservation.status == "reserved",
-                Reservation.reserved_at <= cutoff,
-            )
-            .order_by(Load.id)
-        )).scalars().all()
+        candidates = select(Reservation.load_id).join(
+            Load, Load.id == Reservation.load_id
+        ).where(
+            Reservation.status == "reserved",
+            Reservation.hold_expires_at.is_not(None),
+            Reservation.hold_expires_at <= reference,
+            Load.status == "reserved",
+        ).order_by(Reservation.hold_expires_at, Reservation.load_id).limit(limit)
 
-        for load_id in candidates:
-            await lock_load_operation(db, load_id)
+        if load_id is not None:
+            candidates = candidates.where(Reservation.load_id == load_id)
 
-            preview = (await db.execute(
-                select(Load.shipper_phone, Reservation.driver_phone)
-                .join(Reservation, Reservation.load_id == Load.id)
-                .where(
-                    Load.id == load_id,
-                    Reservation.status == "reserved",
-                )
-            )).one_or_none()
-            if preview is None:
-                continue
+        candidate_ids = (await db.execute(candidates)).scalars().all()
 
-            for phone in sorted({preview.shipper_phone, preview.driver_phone}):
-                await lock_sms_phone(db, phone)
-
+        for candidate_id in candidate_ids:
             load = (await db.execute(
-                select(Load).where(Load.id == load_id).with_for_update()
+                select(Load).where(Load.id == candidate_id).with_for_update()
             )).scalar_one_or_none()
-            reservation = (await db.execute(
-                select(Reservation)
-                .where(
-                    Reservation.load_id == load_id,
-                    Reservation.status == "reserved",
-                )
-                .order_by(Reservation.reserved_at.desc())
-                .limit(1)
-                .with_for_update()
-            )).scalar_one_or_none()
-
-            if load is None or reservation is None:
+            if load is None or load.status != "reserved":
                 continue
+
+            reservation = (await db.execute(
+                select(Reservation).where(
+                    Reservation.load_id == candidate_id
+                ).with_for_update()
+            )).scalar_one_or_none()
             if (
-                load.status != "reserved"
-                or load.shipper_phone != preview.shipper_phone
-                or reservation.driver_phone != preview.driver_phone
-                or as_utc(reservation.reserved_at) > cutoff
+                reservation is None
+                or reservation.status != "reserved"
+                or reservation.hold_expires_at is None
+                or as_utc(reservation.hold_expires_at) > reference
             ):
                 continue
 
             reservation.status = "expired"
             reservation.expired_at = reference
-            load.status = "open" if as_utc(load.pickup_date) > reference else "expired"
+            reopen = as_utc(load.pickup_date) > reference
+            load.status = "open" if reopen else "expired"
+            load.reserved_at = None
 
             message = (
-                f"Njira update: the reservation hold for load {load.id} "
-                f"({load.origin} to {load.destination}) expired because it was not confirmed "
-                f"within {settings.reservation_hold_minutes} minutes. "
-                + (
-                    "The load is available again."
-                    if load.status == "open"
-                    else "The pickup time has passed and the load is no longer available."
-                )
+                f"Njira update: the reservation for {load.origin} to {load.destination} "
+                f"(load {load.id}) expired before dispatcher confirmation. "
+                + ("The load is available again." if reopen else "The pickup window has passed.")
             )
-            for role, phone in (
-                ("driver", reservation.driver_phone),
-                ("shipper", load.shipper_phone),
-            ):
-                await enqueue_sms(
-                    db,
-                    phone,
-                    message,
-                    f"reservation-hold-expired:{reservation.id}:{role}",
-                )
-
+            for phone in sorted({reservation.driver_phone, load.shipper_phone}):
+                await lock_sms_phone(db, phone)
+            await enqueue_sms(
+                db,
+                reservation.driver_phone,
+                message,
+                f"reservation-hold-expired:{reservation.id}:driver",
+            )
+            await enqueue_sms(
+                db,
+                load.shipper_phone,
+                message,
+                f"reservation-hold-expired:{reservation.id}:shipper",
+            )
             await record_audit(
                 db,
                 None,
@@ -107,8 +98,9 @@ async def expire_stale_reservations(db, now: datetime | None = None) -> int:
                 entity_id=reservation.id,
                 details={
                     "load_id": load.id,
-                    "hold_minutes": settings.reservation_hold_minutes,
-                    "load_status_after_expiry": load.status,
+                    "reopened": reopen,
+                    "pickup_window_passed": not reopen,
+                    "hold_expired_at": reference.isoformat(),
                 },
             )
             expired_count += 1
