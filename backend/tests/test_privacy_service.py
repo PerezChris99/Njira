@@ -58,12 +58,31 @@ async def test_access_export_redacts_other_parties_contact_data(db_session):
         idempotency_key="privacy-export-sms",
         status="delivered",
     )
-    db_session.add_all([load, call, sms])
+    subject_load = Load(
+        origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
+        cargo="coffee", weight_tonnes=Decimal("8"),
+        pickup_date=datetime.now(timezone.utc) - timedelta(days=1),
+        price=Decimal("30000"), currency="UGX", shipper_phone=SUBJECT,
+        shipper_name="Subject", shipper_sms_consent=True, status="completed",
+    )
+    db_session.add_all([load, call, sms, subject_load])
+    await db_session.flush()
+    shipper_reservation = Reservation(
+        load_id=subject_load.id,
+        call_sid="CA-privacy-export-shipper",
+        driver_phone=OTHER_PARTY,
+        status="completed",
+        completed_at=datetime.now(timezone.utc),
+    )
+    db_session.add(shipper_reservation)
     await db_session.commit()
 
     export = await build_subject_export(db_session, SUBJECT)
 
     assert export["subject_phone"] == "•••• 0010"
+    assert len(export["load_listings"]) == 1
+    assert len(export["driver_reservations"]) == 1
+    assert export["driver_reservations"][0]["id"] == shipper_reservation.id
     assert len(export["calls"]) == 1
     assert OTHER_PARTY not in export["calls"][0]["transcript_summary"]
     assert OTHER_PARTY not in export["sms_messages"][0]["body"]
