@@ -17,6 +17,7 @@ from app.models.sms_opt_out import SmsOptOut
 from app.schemas.load import LoadCreate
 from app.services.matching_service import currency_for_origin, normalize_place
 from app.services.sms_consent_service import lock_sms_phone, record_consent_once
+from app.services.transaction_lock_service import lock_load_operation
 from app.services.audit_service import record_audit
 from app.services.sms_service import enqueue_sms
 
@@ -182,58 +183,98 @@ async def cancel_load(
     request=None,
     reason: str | None = None,
 ) -> Load:
-    """Cancel a listing and, when reserved, notify both transaction participants."""
+    """Cancel a listing with consistent locks, reasons and participant notices."""
+    if not reason or len(reason.strip()) < 5:
+        raise HTTPException(status_code=422, detail="A cancellation reason of at least five characters is required.")
+
     await db.rollback()
     async with db.begin():
-        load = (
-            await db.execute(select(Load).where(Load.id == load_id).with_for_update())
-        ).scalar_one_or_none()
-        if load is None:
+        await lock_load_operation(db, load_id)
+
+        preview = (await db.execute(
+            select(Load.shipper_phone, Load.status).where(Load.id == load_id)
+        )).one_or_none()
+        if preview is None:
             raise HTTPException(status_code=404, detail="Load not found")
 
-        if load.status != "cancelled":
-            if load.status not in {"open", "reserved", "confirmed"}:
-                raise HTTPException(status_code=409, detail="This load cannot be cancelled from its current state.")
+        reservation_preview = (await db.execute(
+            select(Reservation.driver_phone, Reservation.status)
+            .where(Reservation.load_id == load_id)
+        )).one_or_none()
 
-            reservation = (
-                await db.execute(
-                    select(Reservation).where(Reservation.load_id == load_id).with_for_update()
-                )
-            ).scalar_one_or_none()
-            if reservation is not None:
-                if reservation.status in {"reserved", "confirmed"}:
-                    reservation.status = "cancelled"
-                    # Keep STOP/START and cancellation notifications in one ordered
-                    # per-recipient consent transaction.
-                    for phone in sorted({reservation.driver_phone, load.shipper_phone}):
-                        await lock_sms_phone(db, phone)
-                    await enqueue_sms(
-                        db,
-                        reservation.driver_phone,
-                        f"Njira update: your reservation for {load.origin} to {load.destination} "
-                        f"(load {load.id}) has been cancelled. Contact the dispatcher before travelling.",
-                        f"load-cancel:{load.id}:driver",
-                    )
-                    await enqueue_sms(
-                        db,
-                        load.shipper_phone,
-                        f"Njira update: load {load.id} from {load.origin} to {load.destination} "
-                        "has been cancelled. No driver should be dispatched for this booking.",
-                        f"load-cancel:{load.id}:shipper",
-                    )
-            load.status = "cancelled"
-            if reservation is not None:
-                reservation.cancelled_at = datetime.now(timezone.utc)
-                reservation.cancellation_reason = reason
-            if actor is not None:
-                await record_audit(
-                    db, actor,
-                    action="load.cancelled",
-                    entity_type="load",
-                    entity_id=load.id,
-                    details={"reason": reason, "previous_status": "reserved" if reservation else "open"},
-                    request=request,
-                )
+        recipients = {preview.shipper_phone}
+        if reservation_preview is not None:
+            recipients.add(reservation_preview.driver_phone)
+        for phone in sorted(recipients):
+            await lock_sms_phone(db, phone)
+
+        load = (await db.execute(
+            select(Load).where(Load.id == load_id).with_for_update()
+        )).scalar_one_or_none()
+        if load is None:
+            raise HTTPException(status_code=404, detail="Load not found")
+        if load.shipper_phone != preview.shipper_phone:
+            raise HTTPException(status_code=409, detail="The load contact changed; refresh and retry.")
+
+        reservation = (await db.execute(
+            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+        )).scalar_one_or_none()
+        if (
+            (reservation is None) != (reservation_preview is None)
+            or (
+                reservation is not None
+                and reservation.driver_phone != reservation_preview.driver_phone
+            )
+        ):
+            raise HTTPException(status_code=409, detail="Reservation participants changed; refresh and retry.")
+
+        if load.status == "cancelled":
+            if reservation is not None and reservation.status != "cancelled":
+                raise HTTPException(status_code=409, detail="Load and reservation cancellation states are inconsistent.")
+            return load
+
+        if load.status not in {"open", "reserved", "confirmed"}:
+            raise HTTPException(status_code=409, detail="This load cannot be cancelled from its current state.")
+
+        if load.status == "open" and reservation is not None:
+            raise HTTPException(status_code=409, detail="An open load unexpectedly has a reservation; investigate before cancelling.")
+        if load.status in {"reserved", "confirmed"} and (
+            reservation is None or reservation.status != load.status
+        ):
+            raise HTTPException(status_code=409, detail="Load and reservation states are inconsistent; investigate before cancelling.")
+
+        previous_status = load.status
+        if reservation is not None:
+            reservation.status = "cancelled"
+            reservation.cancelled_at = datetime.now(timezone.utc)
+            reservation.cancellation_reason = reason.strip()
+            await enqueue_sms(
+                db,
+                reservation.driver_phone,
+                f"Njira update: your reservation for {load.origin} to {load.destination} "
+                f"(load {load.id}) has been cancelled. Reason: {reason.strip()[:250]}. "
+                "Contact the dispatcher before travelling.",
+                f"load-cancel:{load.id}:driver",
+            )
+            await enqueue_sms(
+                db,
+                load.shipper_phone,
+                f"Njira update: load {load.id} from {load.origin} to {load.destination} "
+                f"has been cancelled. Reason: {reason.strip()[:250]}. "
+                "No driver should be dispatched for this booking.",
+                f"load-cancel:{load.id}:shipper",
+            )
+
+        load.status = "cancelled"
+        if actor is not None:
+            await record_audit(
+                db, actor,
+                action="load.cancelled",
+                entity_type="load",
+                entity_id=load.id,
+                details={"reason": reason.strip(), "previous_status": previous_status},
+                request=request,
+            )
 
     await db.refresh(load)
     return load
