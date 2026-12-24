@@ -85,6 +85,39 @@ def upgrade():
         ["phone", "purpose", "occurred_at"],
     )
 
+    # Do not fabricate wording for historical checkbox records. Mark them as
+    # legacy assertions and preserve their original load/alert record references.
+    op.execute("""
+        INSERT INTO consent_events (
+            id, created_at, occurred_at, phone, purpose, action, channel,
+            wording_version, wording, source_ref, metadata_json
+        )
+        SELECT
+            gen_random_uuid()::text, now(), now(), shipper_phone,
+            'transactional_sms', 'granted', 'migration',
+            'legacy-boolean-v0',
+            'Legacy load record stored a shipper SMS-consent boolean. Exact disclosure wording and capture provenance were not retained.',
+            id,
+            json_build_object('migration', '0008', 'evidence', 'legacy_boolean')
+        FROM loads
+        WHERE shipper_sms_consent IS TRUE
+    """)
+    op.execute("""
+        INSERT INTO consent_events (
+            id, created_at, occurred_at, phone, purpose, action, channel,
+            wording_version, wording, source_ref, metadata_json
+        )
+        SELECT
+            gen_random_uuid()::text, now(), now(), phone,
+            'load_alerts', 'granted', 'migration',
+            'legacy-alert-v0',
+            'Legacy active load-alert subscription existed. Exact spoken disclosure wording and call-session provenance were not retained.',
+            id,
+            json_build_object('migration', '0008', 'evidence', 'legacy_active_subscription')
+        FROM load_alerts
+        WHERE active IS TRUE
+    """)
+
     op.add_column("reservations", sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("reservations", sa.Column("cancelled_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("reservations", sa.Column("no_show_at", sa.DateTime(timezone=True), nullable=True))
