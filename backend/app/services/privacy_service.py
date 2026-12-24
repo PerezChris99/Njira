@@ -2,7 +2,7 @@ import re
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal
@@ -225,7 +225,7 @@ async def anonymize_subject(
                 to_phone=REDACTED_PHONE,
                 body="[REDACTED after verified data erasure request]",
                 last_error=None,
-                status=__import__("sqlalchemy").case(
+                status=case(
                     (SmsLog.status.in_(["pending", "submitting", "failed"]), "cancelled"),
                     else_=SmsLog.status,
                 ),
