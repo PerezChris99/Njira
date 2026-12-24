@@ -54,7 +54,12 @@ async def transition_reservation(
             raise HTTPException(status_code=404, detail="Load not found.")
         reservation_preview = (await db.execute(
             select(Reservation.driver_phone, Reservation.status)
-            .where(Reservation.load_id == load_id)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed", "completed", "no_show", "cancelled", "disputed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
         )).one_or_none()
         if reservation_preview is None:
             raise HTTPException(status_code=409, detail="This load has no reservation.")
@@ -71,7 +76,14 @@ async def transition_reservation(
             raise HTTPException(status_code=409, detail="Load contact changed; refresh and retry.")
 
         reservation = (await db.execute(
-            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+            select(Reservation)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed", "completed", "no_show", "cancelled", "disputed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
+            .with_for_update()
         )).scalar_one_or_none()
         if (
             reservation is None
