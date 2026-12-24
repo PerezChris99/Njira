@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import func, select
 from app.models.alert import LoadAlert
 from app.models.call import Call
+from app.models.consent_event import ConsentEvent
 from app.models.sms import SmsLog
 from app.schemas.load import LoadCreate
 from app.schemas.session import SessionState
@@ -38,6 +39,16 @@ async def test_no_match_requires_explicit_sms_opt_in(db_session):
     alert = (await db_session.execute(select(LoadAlert))).scalar_one()
     assert alert.pickup_date == state.pickup_date.date()
     assert alert.expires_at.date() == (state.pickup_date + timedelta(days=1)).date()
+    voice_evidence = (await db_session.execute(
+        select(ConsentEvent).where(
+            ConsentEvent.source_ref == call_sid,
+            ConsentEvent.purpose == "load_alerts",
+            ConsentEvent.action == "granted",
+        )
+    )).scalars().all()
+    assert len(voice_evidence) == 1
+    assert voice_evidence[0].channel == "voice"
+    assert "text this number" in voice_evidence[0].wording.lower()
 
     # A repeated affirmative for the same subscription must reuse the active row.
     state.alert_opt_in_pending = True

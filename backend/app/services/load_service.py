@@ -9,13 +9,16 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import OperatorPrincipal
 from app.models.alert import LoadAlert
+from app.models.consent_event import ConsentEvent
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms_opt_out import SmsOptOut
 from app.schemas.load import LoadCreate
 from app.services.matching_service import currency_for_origin, normalize_place
 from app.services.sms_consent_service import lock_sms_phone
+from app.services.audit_service import record_audit
 from app.services.sms_service import enqueue_sms
 
 EAT = ZoneInfo("Africa/Kampala")
@@ -64,6 +67,8 @@ async def create_load(
     db: AsyncSession,
     payload: LoadCreate,
     idempotency_key: str | None = None,
+    actor: OperatorPrincipal | None = None,
+    request=None,
 ) -> Load:
     if idempotency_key is not None and not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", idempotency_key):
         raise HTTPException(status_code=422, detail="Invalid Idempotency-Key format.")
@@ -81,10 +86,29 @@ async def create_load(
         if existing is not None:
             return existing
 
+    origin_key = normalize_place(payload.origin)
+    destination_key = normalize_place(payload.destination)
+    pickup_day = payload.pickup_date.astimezone(EAT).date()
+
+    # Read matching subscriptions before creating the listing. Acquire all affected
+    # phone locks in a single stable order, including the shipper, so privacy erasure,
+    # STOP/START, reservation and listing creation serialize without lock inversion.
+    alerts = (await db.execute(select(LoadAlert).where(
+        LoadAlert.active.is_(True),
+        LoadAlert.origin_key == origin_key,
+        LoadAlert.destination_key == destination_key,
+        LoadAlert.pickup_date == pickup_day,
+        LoadAlert.max_weight_tonnes >= payload.weight_tonnes,
+        or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
+    ))).scalars().all()
+    phones_to_lock = {payload.shipper_phone, *(alert.phone for alert in alerts)}
+    for phone in sorted(phones_to_lock):
+        await lock_sms_phone(db, phone)
+
     load = Load(
         **payload.model_dump(),
-        origin_key=normalize_place(payload.origin),
-        destination_key=normalize_place(payload.destination),
+        origin_key=origin_key,
+        destination_key=destination_key,
         status="open",
         idempotency_key=idempotency_key,
         request_fingerprint=fingerprint,
@@ -100,18 +124,7 @@ async def create_load(
                 return existing
         raise
 
-    alerts = (await db.execute(select(LoadAlert).where(
-        LoadAlert.active.is_(True),
-        LoadAlert.origin_key == load.origin_key,
-        LoadAlert.destination_key == load.destination_key,
-        LoadAlert.pickup_date == load.pickup_date.astimezone(EAT).date(),
-        LoadAlert.max_weight_tonnes >= load.weight_tonnes,
-        or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
-    ))).scalars().all()
     for alert in sorted(alerts, key=lambda item: (item.phone, item.id)):
-        # Serialize alert outbox creation with STOP/START and re-check the active
-        # subscription after taking the recipient lock.
-        await lock_sms_phone(db, alert.phone)
         await db.refresh(alert)
         if not alert.active or await db.get(SmsOptOut, alert.phone):
             continue
@@ -120,6 +133,34 @@ async def create_load(
             f"Njira load alert: {load.cargo}, {load.weight_tonnes} tonnes, {load.origin} to {load.destination}, "
             f"pickup {load.pickup_date.isoformat()}. Call Njira to reserve. Load ID {load.id}.",
             f"load-alert:{alert.id}:{load.id}",
+        )
+    if payload.shipper_sms_consent:
+        db.add(ConsentEvent(
+            actor_operator_id=actor.id if actor else None,
+            phone=load.shipper_phone,
+            purpose="transactional_sms",
+            action="granted",
+            channel="operator",
+            wording_version="shipper-sms-v1",
+            wording=(
+                "The operator attests that the shipper expressly agreed to receive "
+                "SMS messages about this load reservation and its operational status."
+            ),
+            source_ref=load.id,
+            metadata_json={
+                "load_id": load.id,
+                "operator_email": actor.email if actor else "api",
+                "capture": "load-posting-consent-checkbox",
+            },
+        ))
+    if actor is not None:
+        await record_audit(
+            db, actor,
+            action="load.created",
+            entity_type="load",
+            entity_id=load.id,
+            details={"origin": load.origin, "destination": load.destination, "status": "open"},
+            request=request,
         )
     try:
         await db.commit()
@@ -134,7 +175,13 @@ async def create_load(
     return load
 
 
-async def cancel_load(db: AsyncSession, load_id: str) -> Load:
+async def cancel_load(
+    db: AsyncSession,
+    load_id: str,
+    actor: OperatorPrincipal | None = None,
+    request=None,
+    reason: str | None = None,
+) -> Load:
     """Cancel a listing and, when reserved, notify both transaction participants."""
     await db.rollback()
     async with db.begin():
@@ -175,6 +222,18 @@ async def cancel_load(db: AsyncSession, load_id: str) -> Load:
                         f"load-cancel:{load.id}:shipper",
                     )
             load.status = "cancelled"
+            if reservation is not None:
+                reservation.cancelled_at = datetime.now(timezone.utc)
+                reservation.cancellation_reason = reason
+            if actor is not None:
+                await record_audit(
+                    db, actor,
+                    action="load.cancelled",
+                    entity_type="load",
+                    entity_id=load.id,
+                    details={"reason": reason, "previous_status": "reserved" if reservation else "open"},
+                    request=request,
+                )
 
     await db.refresh(load)
     return load

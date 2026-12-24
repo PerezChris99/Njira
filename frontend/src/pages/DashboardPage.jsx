@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import api from "../services/api";
 import { useLoads } from "../hooks/useLoads";
 import { useCalls } from "../hooks/useCalls";
+import { useAuthStore } from "../store/useAuthStore";
 import ParallaxHero from "../components/ParallaxHero";
 import LoadCard from "../components/LoadCard";
 import CallRow from "../components/CallRow";
@@ -23,6 +24,8 @@ export default function DashboardPage() {
   const [summaryError,setSummaryError] = useState("");
   const {loads,loading:loadsLoading,error:loadsError,refresh:refreshLoads} = useLoads("open");
   const {calls,loading:callsLoading,error:callsError} = useCalls();
+  const operator = useAuthStore((state) => state.operator);
+  const canDispatch = ["owner", "dispatcher"].includes(operator?.role);
 
   useEffect(() => {
     api.get("/api/dashboard/summary").then(({data}) => setSummary(data))
@@ -45,6 +48,9 @@ export default function DashboardPage() {
     {name:"Reserved",value:summary?.loads_reserved || 0},
     {name:"Confirmed",value:summary?.loads_confirmed || 0},
     {name:"Expired",value:summary?.loads_expired || 0},
+    {name:"Completed",value:summary?.loads_completed || 0},
+    {name:"No-show",value:summary?.loads_no_show || 0},
+    {name:"Disputed",value:summary?.loads_disputed || 0},
   ];
 
   return (
@@ -66,8 +72,8 @@ export default function DashboardPage() {
             <Link to="/loads" className="text-sm font-bold text-sky-700 hover:text-sky-900">View board <span aria-hidden="true">→</span></Link>
           </div>
           {loadsLoading ? <p className="py-8 text-sm text-muted">Loading available loads…</p> : loadsError ? <p role="alert" className="py-8 text-sm text-red-700">{loadsError}</p> :
-            loads.length ? <div className="grid gap-3 md:grid-cols-2">{loads.slice(0,4).map(load => <LoadCard key={load.id} load={load} onUpdated={refreshDashboard}/>)}</div> :
-            <div className="rounded-2xl border border-dashed border-line bg-gray-50 p-8 text-center"><Truck className="mx-auto text-muted" size={26}/><h3 className="mt-3 font-bold">No open loads yet</h3><p className="mt-1 text-sm text-muted">Post the first return load to make it available to drivers.</p><Link to="/loads/new" className="button-primary mt-4">Post a load</Link></div>}
+            loads.length ? <div className="grid gap-3 md:grid-cols-2">{loads.slice(0,4).map(load => <LoadCard key={load.id} load={load} onUpdated={refreshDashboard} canDispatch={canDispatch}/>)}</div> :
+            <div className="rounded-2xl border border-dashed border-line bg-gray-50 p-8 text-center"><Truck className="mx-auto text-muted" size={26}/><h3 className="mt-3 font-bold">No open loads yet</h3><p className="mt-1 text-sm text-muted">Post the first return load to make it available to drivers.</p>{canDispatch && <Link to="/loads/new" className="button-primary mt-4">Post a load</Link>}</div>}
         </div>
         <aside className="surface p-5 sm:p-6">
           <div className="mb-4 flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Activity</p><h2 className="font-display mt-1 text-xl font-extrabold">Recent calls</h2></div><Link to="/calls" className="text-sm font-bold text-sky-700">All calls</Link></div>

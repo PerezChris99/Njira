@@ -1,9 +1,10 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms_opt_out import SmsOptOut
@@ -50,7 +51,7 @@ async def reserve_load(
             )
         ).scalar_one_or_none()
         if existing is not None:
-            if load.status == "cancelled" or existing.status == "cancelled":
+            if load.status == "cancelled" or existing.status in {"cancelled", "expired"}:
                 return None
             if existing.driver_phone != driver_phone:
                 return None
@@ -80,6 +81,9 @@ async def reserve_load(
             call_sid=call_sid,
             driver_phone=driver_phone,
             reserved_at=reserved_at,
+            hold_expires_at=reserved_at + timedelta(
+                minutes=get_settings().reservation_hold_minutes
+            ),
             status="reserved",
         )
         load.status = "reserved"

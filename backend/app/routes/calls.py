@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.auth import require_admin
+from app.auth import require_operator
 from app.db import get_db
 from app.models.call import Call
 from app.schemas.call import CallPage, CallRead
 from app.services.call_log_service import list_calls
 
-router = APIRouter(prefix="/api/calls", tags=["calls"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/calls", tags=["calls"], dependencies=[Depends(require_operator)])
 
 @router.get("", response_model=CallPage)
 async def get_calls(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
