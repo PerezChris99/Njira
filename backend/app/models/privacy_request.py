@@ -37,7 +37,9 @@ class PrivacyRequest(IdMixin, CreatedAtMixin, Base):
     requester_notes: Mapped[str | None] = mapped_column(Text)
     decision_notes: Mapped[str | None] = mapped_column(Text)
     received_by_operator_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("operators.id", ondelete="SET NULL")
+        String(36), ForeignKey(
+            "operators.id", ondelete="SET NULL", name="fk_privacy_requests_operator"
+        )
     )
     identity_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     identity_verification_method: Mapped[str | None] = mapped_column(String(32))
