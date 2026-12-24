@@ -8,8 +8,8 @@ from app.auth import OperatorPrincipal
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.services.audit_service import record_audit
-from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
+from app.services.transaction_lock_service import lock_load_operation
 from app.time_utils import as_utc
 
 NO_SHOW_GRACE_MINUTES = 60
@@ -23,9 +23,6 @@ async def _notify_participants(
     event_key: str,
     message: str,
 ) -> None:
-    recipients = sorted({reservation.driver_phone, load.shipper_phone})
-    for phone in recipients:
-        await lock_sms_phone(db, phone)
     for role, phone in (("driver", reservation.driver_phone), ("shipper", load.shipper_phone)):
         await enqueue_sms(
             db,
@@ -48,17 +45,43 @@ async def transition_reservation(
     """Apply one audited, transactional freight reservation state transition."""
     await db.rollback()
     async with db.begin():
+        await lock_load_operation(db, load_id)
+        preview = (await db.execute(
+            select(Load.shipper_phone, Load.status).where(Load.id == load_id)
+        )).one_or_none()
+        if preview is None:
+            raise HTTPException(status_code=404, detail="Load not found.")
+        reservation_preview = (await db.execute(
+            select(Reservation.driver_phone, Reservation.status)
+            .where(Reservation.load_id == load_id)
+        )).one_or_none()
+        if reservation_preview is None:
+            raise HTTPException(status_code=409, detail="This load has no reservation.")
+
+        for phone in sorted({preview.shipper_phone, reservation_preview.driver_phone}):
+            await lock_sms_phone(db, phone)
+
         load = (await db.execute(
             select(Load).where(Load.id == load_id).with_for_update()
         )).scalar_one_or_none()
         if load is None:
             raise HTTPException(status_code=404, detail="Load not found.")
+        if load.shipper_phone != preview.shipper_phone:
+            raise HTTPException(status_code=409, detail="Load contact changed; refresh and retry.")
 
         reservation = (await db.execute(
             select(Reservation).where(Reservation.load_id == load_id).with_for_update()
         )).scalar_one_or_none()
-        if reservation is None:
-            raise HTTPException(status_code=409, detail="This load has no reservation.")
+        if (
+            reservation is None
+            or reservation.driver_phone != reservation_preview.driver_phone
+        ):
+            raise HTTPException(status_code=409, detail="Reservation participants changed; refresh and retry.")
+        if load.status != reservation.status:
+            raise HTTPException(
+                status_code=409,
+                detail="Load and reservation states are inconsistent; investigate before proceeding.",
+            )
 
         now = datetime.now(timezone.utc)
         event_message = ""
