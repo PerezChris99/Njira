@@ -18,6 +18,7 @@ from app.services.audit_service import record_audit
 from app.services.load_service import cancel_load as cancel_load_record
 from app.services.load_service import create_load, expire_open_loads, list_loads
 from app.services.reservation_lifecycle_service import transition_reservation
+from app.services.transaction_lock_service import lock_load_operation
 from app.time_utils import as_utc
 
 router = APIRouter(prefix="/api/loads", tags=["loads"])
@@ -77,6 +78,7 @@ async def confirm_load(
 ):
     await db.rollback()
     async with db.begin():
+        await lock_load_operation(db, load_id)
         load = (await db.execute(
             select(Load).where(Load.id == load_id).with_for_update()
         )).scalar_one_or_none()
