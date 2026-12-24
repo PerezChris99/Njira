@@ -9,6 +9,7 @@ from app.models.reservation import Reservation
 from app.models.sms_opt_out import SmsOptOut
 from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
+from app.services.transaction_lock_service import lock_load_operation
 from app.time_utils import as_utc
 
 
@@ -34,6 +35,7 @@ async def reserve_load(
     # Privacy erasure takes the same phone lock before updating these rows.
     await db.rollback()
     async with db.begin():
+        await lock_load_operation(db, load_id)
         expected_shipper_phone = (await db.execute(
             select(Load.shipper_phone).where(Load.id == load_id)
         )).scalar_one_or_none()
