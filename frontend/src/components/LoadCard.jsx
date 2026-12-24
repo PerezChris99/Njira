@@ -131,9 +131,11 @@ export default function LoadCard({ load, onUpdated, canDispatch = false }) {
       )}
       {canDispatch && activeReservation && (
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <button type="button" onClick={markNoShow} disabled={Boolean(busy)} className="button-secondary justify-center disabled:opacity-60">
-            {busy === "no-show" ? "Saving…" : "Mark no-show"}
-          </button>
+          {currentLoad.status === "confirmed" ? (
+            <button type="button" onClick={markNoShow} disabled={Boolean(busy)} className="button-secondary justify-center disabled:opacity-60">
+              {busy === "no-show" ? "Saving…" : "Mark no-show"}
+            </button>
+          ) : <span />}
           <button type="button" onClick={openDispute} disabled={Boolean(busy)} className="button-secondary justify-center disabled:opacity-60">
             {busy === "dispute" ? "Saving…" : "Open dispute"}
           </button>
