@@ -42,22 +42,45 @@ async def test_retention_purges_only_old_terminal_call_and_sms_rows(db_session, 
         status="uncertain",
         created_at=old,
     )
-    db_session.add_all([old_terminal_call, old_active_call, old_delivered_sms, old_uncertain_sms])
+    retryable_failed_sms = SmsLog(
+        to_phone="+256700000006",
+        body="retryable local failure",
+        idempotency_key="retention-local-failed",
+        status="failed",
+        attempts=1,
+        twilio_sid=None,
+        created_at=old,
+    )
+    provider_failed_sms = SmsLog(
+        to_phone="+256700000007",
+        body="provider rejected",
+        idempotency_key="retention-provider-failed",
+        status="failed",
+        attempts=1,
+        twilio_sid="SM" + ("7" * 32),
+        created_at=old,
+    )
+    db_session.add_all([
+        old_terminal_call, old_active_call, old_delivered_sms, old_uncertain_sms,
+        retryable_failed_sms, provider_failed_sms,
+    ])
     await db_session.commit()
 
     counts = await apply_retention(db_session)
 
-    assert counts == {"calls_deleted": 1, "sms_deleted": 1}
+    assert counts == {"calls_deleted": 1, "sms_deleted": 2}
     assert await db_session.get(Call, old_terminal_call.id) is None
     assert await db_session.get(Call, old_active_call.id) is not None
     assert await db_session.get(SmsLog, old_delivered_sms.id) is None
     assert await db_session.get(SmsLog, old_uncertain_sms.id) is not None
+    assert await db_session.get(SmsLog, retryable_failed_sms.id) is not None
+    assert await db_session.get(SmsLog, provider_failed_sms.id) is None
 
     audit = (await db_session.execute(
         select(AuditEvent).where(AuditEvent.action == "privacy.retention.purged")
     )).scalar_one()
     assert audit.details["calls_deleted"] == 1
-    assert audit.details["sms_deleted"] == 1
+    assert audit.details["sms_deleted"] == 2
 
 
 @pytest.mark.asyncio
