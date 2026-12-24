@@ -20,7 +20,7 @@ from app.services.sms_consent_service import lock_sms_phone
 REDACTED_PHONE = "+000000000000"
 REDACTED_CONSENT_PHONE = "[redacted]"
 _PHONE_PATTERN = re.compile(
-    r"(?<!\w)(?:\+[1-9]\d{7,14}|0\d(?:[\s().-]?\d){7,11})(?!\w)"
+    r"(?<!\w)(?:\+[1-9](?:[\s().-]?\d){7,14}|0\d(?:[\s().-]?\d){7,11})(?!\w)"
 )
 
 
