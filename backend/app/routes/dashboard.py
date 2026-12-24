@@ -2,14 +2,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.load_service import expire_open_loads
-from app.auth import require_admin
+from app.auth import OperatorPrincipal, require_operator
 from app.db import get_db
 from app.models.call import Call
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms import SmsLog
 
-router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(require_operator)])
 
 async def _count(db: AsyncSession, model, *conditions):
     statement = select(func.count()).select_from(model)
