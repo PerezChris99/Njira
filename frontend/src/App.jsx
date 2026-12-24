@@ -21,6 +21,12 @@ function HomeRedirect() {
 
 export default function App() {
   const logout = useAuthStore((state) => state.logout);
+  const token = useAuthStore((state) => state.token);
+  const hydrate = useAuthStore((state) => state.hydrate);
+  useEffect(() => {
+    if (token) void hydrate();
+  }, [token, hydrate]);
+
   useEffect(() => {
     const handleUnauthorized = () => logout();
     window.addEventListener("njira:unauthorized", handleUnauthorized);
