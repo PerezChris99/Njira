@@ -68,7 +68,6 @@ These are not deployment tasks. They require additional application design and i
 ### 1. Complete reservation and freight lifecycle
 
 Reservation completion, no-show recording, disputes, resolution and reasoned cancellation now exist. Remaining work:
-- a reservation hold/expiry policy for a driver who reserves but does not proceed;
 - automated dispatch reminders/escalations for stale reservations;
 - a customer-visible shipment progress and proof-of-delivery process;
 - operational dispute SLAs, evidence attachments and escalation ownership.
@@ -109,6 +108,7 @@ Four migrations were added during the audit and readiness pass:
 - `0007_expired_loads`: adds the `expired` load status.
 - `0008_operator_consent_audit_lifecycle`: creates operator/audit/consent tables, appends legacy consent assertions and expands reservation/load statuses.
 - `0009_privacy_requests`: creates privacy request cases and allows only a controlled phone redaction on immutable consent evidence.
+- `0010_reservation_holds`: adds reservation expiry timestamps and a partial unique index limiting each load to one active reservation while preserving historical reservations.
 
 Before applying migration 0006 to an existing database, run a data preflight for legacy loads/alerts that violate the new capacity, price or distinct-route constraints. The migration deliberately does not silently rewrite invalid commercial records. Keep the SMS worker stopped during the status-splitting migration and reconcile the old `sending` rows using their provider records before any manual resend.
 
@@ -117,7 +117,7 @@ Before applying migration 0006 to an existing database, run a data preflight for
 No runtime result is claimed by this audit. The following evidence is still required against the exact merge candidate:
 
 1. Install backend dependencies; run compile/import checks, Ruff and the full pytest suite.
-2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0009; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
+2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0010; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
 3. Run the independent two-session PostgreSQL reservation tests, including competing callers and same-call retries.
 4. Install frontend dependencies and run the production Vite build; add and run browser tests for login, role-gated navigation, load posting, reservation completion/no-show/disputes, operator management, consent review and privacy requests.
 5. Validate `docker compose config` and build all images.
