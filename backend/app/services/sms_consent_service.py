@@ -6,6 +6,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.base import utcnow
+from app.models.consent_event import ConsentEvent
 from app.models.alert import LoadAlert
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
@@ -27,7 +28,12 @@ async def lock_sms_phone(db: AsyncSession, phone: str) -> None:
         )
 
 
-async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
+async def apply_sms_keyword(
+    db: AsyncSession,
+    phone: str,
+    keyword: str,
+    source_ref: str | None = None,
+) -> str:
     """Apply an idempotent inbound SMS consent command for one E.164 recipient."""
     normalized_phone = re.sub(r"[\s()-]", "", phone or "")
     command = (keyword or "").strip().upper()
@@ -89,12 +95,33 @@ async def apply_sms_keyword(db: AsyncSession, phone: str, keyword: str) -> str:
                 last_error="Recipient opted out while provider submission may have been in flight; reconcile status.",
             )
         )
+        for purpose in ("transactional_sms", "load_alerts"):
+            db.add(ConsentEvent(
+                phone=normalized_phone,
+                purpose=purpose,
+                action="revoked",
+                channel="sms",
+                wording_version="sms-keyword-v1",
+                wording="The recipient sent a STOP-family keyword to withdraw SMS permission.",
+                source_ref=source_ref,
+                metadata_json={"keyword": command},
+            ))
         return "opted_out"
 
     if command in START_KEYWORDS:
         await db.execute(delete(SmsOptOut).where(SmsOptOut.phone == normalized_phone))
-        # START only clears the global suppression. Alert enrollment still requires
-        # a separate explicit YES during a Njira call.
+        # START restores general transactional SMS permission, but does not
+        # re-enrol a separate load-alert subscription.
+        db.add(ConsentEvent(
+            phone=normalized_phone,
+            purpose="transactional_sms",
+            action="granted",
+            channel="sms",
+            wording_version="sms-keyword-v1",
+            wording="The recipient sent START to restore SMS permission.",
+            source_ref=source_ref,
+            metadata_json={"keyword": command},
+        ))
         return "opted_in"
 
     return "ignored"
