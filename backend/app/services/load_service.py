@@ -86,10 +86,29 @@ async def create_load(
         if existing is not None:
             return existing
 
+    origin_key = normalize_place(payload.origin)
+    destination_key = normalize_place(payload.destination)
+    pickup_day = payload.pickup_date.astimezone(EAT).date()
+
+    # Read matching subscriptions before creating the listing. Acquire all affected
+    # phone locks in a single stable order, including the shipper, so privacy erasure,
+    # STOP/START, reservation and listing creation serialize without lock inversion.
+    alerts = (await db.execute(select(LoadAlert).where(
+        LoadAlert.active.is_(True),
+        LoadAlert.origin_key == origin_key,
+        LoadAlert.destination_key == destination_key,
+        LoadAlert.pickup_date == pickup_day,
+        LoadAlert.max_weight_tonnes >= payload.weight_tonnes,
+        or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
+    ))).scalars().all()
+    phones_to_lock = {payload.shipper_phone, *(alert.phone for alert in alerts)}
+    for phone in sorted(phones_to_lock):
+        await lock_sms_phone(db, phone)
+
     load = Load(
         **payload.model_dump(),
-        origin_key=normalize_place(payload.origin),
-        destination_key=normalize_place(payload.destination),
+        origin_key=origin_key,
+        destination_key=destination_key,
         status="open",
         idempotency_key=idempotency_key,
         request_fingerprint=fingerprint,
@@ -105,18 +124,7 @@ async def create_load(
                 return existing
         raise
 
-    alerts = (await db.execute(select(LoadAlert).where(
-        LoadAlert.active.is_(True),
-        LoadAlert.origin_key == load.origin_key,
-        LoadAlert.destination_key == load.destination_key,
-        LoadAlert.pickup_date == load.pickup_date.astimezone(EAT).date(),
-        LoadAlert.max_weight_tonnes >= load.weight_tonnes,
-        or_(LoadAlert.expires_at.is_(None), LoadAlert.expires_at > datetime.now(timezone.utc)),
-    ))).scalars().all()
     for alert in sorted(alerts, key=lambda item: (item.phone, item.id)):
-        # Serialize alert outbox creation with STOP/START and re-check the active
-        # subscription after taking the recipient lock.
-        await lock_sms_phone(db, alert.phone)
         await db.refresh(alert)
         if not alert.active or await db.get(SmsOptOut, alert.phone):
             continue
