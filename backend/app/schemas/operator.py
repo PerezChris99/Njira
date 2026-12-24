@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 
 OperatorRole = Literal["owner", "dispatcher", "viewer", "auditor"]
@@ -12,6 +12,13 @@ class OperatorCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=160)
     password: str = Field(min_length=12, max_length=200)
     role: OperatorRole = "viewer"
+
+    @field_validator("password")
+    @classmethod
+    def bcrypt_byte_limit(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Passwords must not exceed 72 UTF-8 bytes.")
+        return value
 
     @model_validator(mode="after")
     def normalize(self):
@@ -27,6 +34,13 @@ class OperatorUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=12, max_length=200)
     role: OperatorRole | None = None
     is_active: bool | None = None
+
+    @field_validator("password")
+    @classmethod
+    def bcrypt_byte_limit(cls, value: str | None) -> str | None:
+        if value is not None and len(value.encode("utf-8")) > 72:
+            raise ValueError("Passwords must not exceed 72 UTF-8 bytes.")
+        return value
 
     @model_validator(mode="after")
     def require_change(self):
