@@ -1,15 +1,4 @@
 import jwt
-from app.auth import create_access_token
-from app.config import get_settings
-
-def test_jwt_token_has_expiry_and_expected_subject():
-    token = create_access_token(get_settings().admin_email)
-    payload = jwt.decode(token, get_settings().jwt_secret_key, algorithms=[get_settings().jwt_algorithm])
-    assert payload["sub"] == get_settings().admin_email
-    assert "exp" in payload
-
-
-
 import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -20,7 +9,19 @@ from app.auth import (
     hash_password,
     verify_password,
 )
+from app.config import get_settings
 from app.models.operator import Operator
+
+
+def test_jwt_token_has_expiry_and_expected_subject():
+    token = create_access_token(get_settings().admin_email)
+    payload = jwt.decode(
+        token,
+        get_settings().jwt_secret_key,
+        algorithms=[get_settings().jwt_algorithm],
+    )
+    assert payload["sub"] == get_settings().admin_email
+    assert "exp" in payload
 
 
 def test_operator_password_hash_is_salted_and_verifiable():
@@ -66,8 +67,6 @@ async def test_operator_token_requires_active_database_account(db_session):
 
 @pytest.mark.asyncio
 async def test_legacy_admin_only_token_is_rejected(db_session):
-    from app.auth import create_access_token
-
     token = create_access_token("admin@example.com")
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
 
