@@ -58,11 +58,26 @@ async def test_operator_token_requires_active_database_account(db_session):
     assert principal.id == operator.id
     assert principal.role == "dispatcher"
 
+    operator.token_version += 1
+    await db_session.commit()
+    with pytest.raises(HTTPException) as revoked:
+        await get_current_operator(credentials, db_session)
+    assert revoked.value.status_code == 401
+
+    refreshed_token = create_access_token(
+        operator.email, operator.role, operator.id, operator.token_version
+    )
+    refreshed_credentials = HTTPAuthorizationCredentials(
+        scheme="Bearer", credentials=refreshed_token
+    )
+    refreshed_principal = await get_current_operator(refreshed_credentials, db_session)
+    assert refreshed_principal.id == operator.id
+
     operator.is_active = False
     await db_session.commit()
-    with pytest.raises(HTTPException) as error:
-        await get_current_operator(credentials, db_session)
-    assert error.value.status_code == 401
+    with pytest.raises(HTTPException) as disabled:
+        await get_current_operator(refreshed_credentials, db_session)
+    assert disabled.value.status_code == 401
 
 
 @pytest.mark.asyncio
