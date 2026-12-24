@@ -11,13 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal
 from app.models.alert import LoadAlert
-from app.models.consent_event import ConsentEvent
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms_opt_out import SmsOptOut
 from app.schemas.load import LoadCreate
 from app.services.matching_service import currency_for_origin, normalize_place
-from app.services.sms_consent_service import lock_sms_phone
+from app.services.sms_consent_service import lock_sms_phone, record_consent_once
 from app.services.audit_service import record_audit
 from app.services.sms_service import enqueue_sms
 
@@ -135,7 +134,8 @@ async def create_load(
             f"load-alert:{alert.id}:{load.id}",
         )
     if payload.shipper_sms_consent:
-        db.add(ConsentEvent(
+        await record_consent_once(
+            db,
             actor_operator_id=actor.id if actor else None,
             phone=load.shipper_phone,
             purpose="transactional_sms",
@@ -152,7 +152,7 @@ async def create_load(
                 "operator_email": actor.email if actor else "api",
                 "capture": "load-posting-consent-checkbox",
             },
-        ))
+        )
     if actor is not None:
         await record_audit(
             db, actor,
