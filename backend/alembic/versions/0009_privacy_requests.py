@@ -77,6 +77,13 @@ def upgrade():
         RETURNS trigger AS $$
         BEGIN
             IF TG_OP = 'UPDATE'
+               AND TG_TABLE_NAME IN ('audit_events', 'consent_events')
+               AND OLD.actor_operator_id IS NOT NULL
+               AND NEW.actor_operator_id IS NULL
+               AND (to_jsonb(OLD) - 'actor_operator_id') = (to_jsonb(NEW) - 'actor_operator_id') THEN
+                RETURN NEW;
+            END IF;
+            IF TG_OP = 'UPDATE'
                AND TG_TABLE_NAME = 'consent_events'
                AND OLD.phone <> '[redacted]'
                AND NEW.phone = '[redacted]'
