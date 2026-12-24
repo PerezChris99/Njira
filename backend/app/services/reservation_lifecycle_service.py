@@ -80,6 +80,8 @@ async def transition_reservation(
             )
 
         elif action == "no_show":
+            if reservation.status == "no_show" and load.status == "no_show":
+                return load
             if not reason or len(reason.strip()) < 5:
                 raise HTTPException(status_code=422, detail="A no-show reason of at least five characters is required.")
             if reservation.status not in {"reserved", "confirmed"} or load.status not in {"reserved", "confirmed"}:
@@ -101,9 +103,12 @@ async def transition_reservation(
             )
 
         elif action == "dispute":
+            if reservation.status == "disputed" and load.status == "disputed":
+                return load
             if not reason or len(reason.strip()) < 10:
                 raise HTTPException(status_code=422, detail="A dispute reason of at least ten characters is required.")
-            if reservation.status not in {"reserved", "confirmed", "completed"}:
+            disputable_states = {"reserved", "confirmed", "completed", "no_show", "cancelled"}
+            if reservation.status not in disputable_states or load.status not in disputable_states:
                 raise HTTPException(status_code=409, detail="This reservation cannot enter dispute from its current state.")
             reservation.status = "disputed"
             reservation.disputed_at = now
@@ -116,6 +121,14 @@ async def transition_reservation(
             )
 
         elif action == "resolve":
+            if outcome not in {"completed", "cancelled"}:
+                raise HTTPException(status_code=422, detail="Resolution outcome must be completed or cancelled.")
+            if (
+                reservation.status == outcome
+                and load.status == outcome
+                and reservation.resolved_at is not None
+            ):
+                return load
             if reservation.status != "disputed" or load.status != "disputed":
                 raise HTTPException(status_code=409, detail="Only a disputed reservation can be resolved.")
             if outcome not in {"completed", "cancelled"}:
