@@ -126,6 +126,9 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
         status="in_review",
         channel="operator",
         identity_verified_at=datetime.now(timezone.utc),
+        identity_verification_method="verified_callback",
+        identity_verification_reference="callback-case-1042",
+        identity_verified_by_operator_id=actor.id,
         received_by_operator_id=actor.id,
     )
     db_session.add_all([load, reservation, call, sms, alert, consent, opt_out, privacy_request])
@@ -180,6 +183,9 @@ async def test_erasure_is_blocked_for_active_shipper_load(db_session):
         status="in_review",
         channel="operator",
         identity_verified_at=datetime.now(timezone.utc),
+        identity_verification_method="verified_callback",
+        identity_verification_reference="callback-case-1042",
+        identity_verified_by_operator_id=actor.id,
         received_by_operator_id=actor.id,
     )
     db_session.add_all([load, request])
@@ -208,6 +214,9 @@ async def test_erasure_is_blocked_while_subject_has_an_active_voice_call(db_sess
         status="in_review",
         channel="operator",
         identity_verified_at=datetime.now(timezone.utc),
+        identity_verification_method="verified_callback",
+        identity_verification_reference="callback-case-1042",
+        identity_verified_by_operator_id=actor.id,
         received_by_operator_id=actor.id,
     )
     db_session.add_all([call, request])
