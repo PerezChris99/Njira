@@ -161,6 +161,9 @@ async def export_subject_data(
         if row.status in {"fulfilled", "rejected"}:
             raise HTTPException(status_code=409, detail="This privacy request is already closed.")
 
+        # Match call/load creation and erasure so the export is a consistent snapshot
+        # of this subject's records, not a partial view during a concurrent write.
+        await lock_sms_phone(db, row.subject_phone)
         export = await build_subject_export(db, row.subject_phone)
         row.status = "fulfilled"
         row.completed_at = datetime.now(timezone.utc)
