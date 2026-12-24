@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -78,7 +78,13 @@ class MfaDisableRequest(BaseModel):
     response_model=TokenResponse | MfaChallengeResponse | MfaEnrollmentRequiredResponse,
 )
 @limiter.limit("5/minute")
-async def login(request: Request, payload: LoginRequest, db: AsyncSession = Depends(get_db)):
+async def login(
+    request: Request,
+    payload: LoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
     operator = (await db.execute(
         select(Operator)
         .where(Operator.email == payload.email)
@@ -227,9 +233,11 @@ async def current_operator(
 
 @router.get("/mfa")
 async def mfa_status(
+    response: Response,
     actor: OperatorPrincipal = Depends(get_current_operator),
     db: AsyncSession = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     operator = await db.get(Operator, actor.id)
     if operator is None:
         raise HTTPException(status_code=404, detail="Operator not found.")
@@ -241,6 +249,10 @@ async def mfa_status(
     )
     return {
         "enabled": operator.mfa_enabled,
+        "required_by_policy": (
+            settings.mfa_enforced
+            and operator.role in settings.mfa_required_role_list
+        ),
         "enrollment_pending": bool(pending),
         "enrollment_required": actor.mfa_setup_only,
         "recovery_codes_remaining": len(operator.mfa_backup_code_hashes or []),
@@ -252,9 +264,11 @@ async def mfa_status(
 async def begin_mfa_enrollment(
     payload: MfaEnrollRequest,
     request: Request,
+    response: Response,
     actor: OperatorPrincipal = Depends(get_current_operator),
     db: AsyncSession = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     await db.rollback()
     async with db.begin():
         operator = (await db.execute(
@@ -300,9 +314,11 @@ async def begin_mfa_enrollment(
 async def confirm_mfa_enrollment(
     payload: MfaCodeRequest,
     request: Request,
+    response: Response,
     actor: OperatorPrincipal = Depends(get_current_operator),
     db: AsyncSession = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     recovery_codes: list[str] = []
     await db.rollback()
     async with db.begin():
@@ -360,9 +376,11 @@ async def confirm_mfa_enrollment(
 async def disable_mfa(
     payload: MfaDisableRequest,
     request: Request,
+    response: Response,
     actor: OperatorPrincipal = Depends(get_current_operator),
     db: AsyncSession = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     await db.rollback()
     async with db.begin():
         operator = (await db.execute(

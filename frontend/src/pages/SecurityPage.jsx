@@ -127,6 +127,7 @@ export default function SecurityPage() {
               {status?.enabled
                 ? String(status.recovery_codes_remaining) + " recovery codes remain."
                 : "Your account currently uses password-only sign-in."}
+              {status?.required_by_policy && <span className="mt-1 block text-emerald-700">Required by your deployment's access policy.</span>}
             </p>
           </div>
           <button type="button" onClick={refresh} disabled={loading} className="button-secondary ml-auto"><RefreshCw size={14}/></button>
@@ -186,7 +187,7 @@ export default function SecurityPage() {
         </section>
       )}
 
-      {status?.enabled && !reauthenticationRequired && (
+      {status?.enabled && !reauthenticationRequired && !status?.required_by_policy && (
         <section className="surface space-y-4 p-5 sm:p-6">
           <div className="flex items-center gap-3"><KeyRound className="text-sky-700"/><h2 className="font-display text-lg font-extrabold">Disable MFA</h2></div>
           <p className="text-sm text-muted">Disabling MFA requires your password and a current authenticator or unused recovery code.</p>

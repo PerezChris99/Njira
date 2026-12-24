@@ -45,7 +45,7 @@ export default function LoginPage() {
             {mfaRequired && (
               <div>
                 <label className="label" htmlFor="mfa-code">Authenticator or recovery code</label>
-                <input id="mfa-code" type="text" autoComplete="one-time-code" inputMode="numeric" required maxLength={32} value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} className="field" placeholder="Enter your six-digit code" />
+                <input id="mfa-code" type="text" autoComplete="one-time-code" inputMode="text" required maxLength={32} value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} className="field" placeholder="6-digit code or recovery code" />
                 <p className="mt-1 text-xs text-muted">Use one saved recovery code if you cannot access your authenticator.</p>
               </div>
             )}
