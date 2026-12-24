@@ -40,7 +40,10 @@ async def build_subject_export(db: AsyncSession, phone: str) -> dict:
         select(Load).where(Load.shipper_phone == phone).order_by(Load.created_at)
     )).scalars().all()
     reservations = (await db.execute(
-        select(Reservation).where(Reservation.driver_phone == phone).order_by(Reservation.reserved_at)
+        select(Reservation)
+        .join(Load, Load.id == Reservation.load_id)
+        .where(or_(Reservation.driver_phone == phone, Load.shipper_phone == phone))
+        .order_by(Reservation.reserved_at)
     )).scalars().all()
     calls = (await db.execute(
         select(Call).where(Call.caller_phone == phone).order_by(Call.created_at)
@@ -233,9 +236,19 @@ async def anonymize_subject(
             )
         )).rowcount or 0, 0)
 
+        linked_reservation_ids = (
+            select(Reservation.id)
+            .join(Load, Load.id == Reservation.load_id)
+            .where(or_(Reservation.driver_phone == phone, Load.shipper_phone == phone))
+        )
         counts["reservations"] = max((await db.execute(
-            update(Reservation).where(Reservation.driver_phone == phone).values(
-                driver_phone=REDACTED_PHONE,
+            update(Reservation)
+            .where(Reservation.id.in_(linked_reservation_ids))
+            .values(
+                driver_phone=case(
+                    (Reservation.driver_phone == phone, REDACTED_PHONE),
+                    else_=Reservation.driver_phone,
+                ),
                 cancellation_reason=None,
                 no_show_reason=None,
                 dispute_reason=None,
