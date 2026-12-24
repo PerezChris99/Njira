@@ -120,8 +120,8 @@ async def transition_reservation(
                 return load
             if not reason or len(reason.strip()) < 5:
                 raise HTTPException(status_code=422, detail="A no-show reason of at least five characters is required.")
-            if reservation.status not in {"reserved", "confirmed"} or load.status not in {"reserved", "confirmed"}:
-                raise HTTPException(status_code=409, detail="Only an active reservation can be marked no-show.")
+            if reservation.status != "confirmed" or load.status != "confirmed":
+                raise HTTPException(status_code=409, detail="Only a confirmed reservation can be marked no-show.")
             eligible_at = as_utc(load.pickup_date) + timedelta(minutes=NO_SHOW_GRACE_MINUTES)
             if now < eligible_at:
                 raise HTTPException(
