@@ -41,10 +41,6 @@ def upgrade():
             "channel IN ('web','voice','sms','operator','email')",
             name="ck_privacy_requests_channel",
         ),
-        sa.CheckConstraint(
-            "channel IN ('web','voice','sms','operator','email')",
-            name="ck_privacy_requests_channel",
-        ),
     )
     op.create_index(
         "ix_privacy_requests_status_created",
@@ -60,7 +56,7 @@ def upgrade():
     # Consent event wording, action and provenance remain immutable. Only the
     # subject identifier may be replaced with this explicit redaction marker.
     op.execute("""
-        CREATE OR REPLACE FUNCTION njia_reject_immutable_event_change()
+        CREATE OR REPLACE FUNCTION njira_reject_immutable_event_change()
         RETURNS trigger AS $$
         BEGIN
             IF TG_OP = 'UPDATE'
@@ -83,10 +79,10 @@ def downgrade():
 
     # Restore strict append-only behavior for all columns if this migration is reversed.
     op.execute("""
-        CREATE OR REPLACE FUNCTION njia_reject_immutable_event_change()
+        CREATE OR REPLACE FUNCTION njira_reject_immutable_event_change()
         RETURNS trigger AS $$
         BEGIN
-            RAISE EXCEPTION 'Immutable evidence records cannot be updated or deleted';
+            RAISE EXCEPTION 'Immutable evidence records cannot be changed or deleted';
         END;
         $$ LANGUAGE plpgsql
     """)

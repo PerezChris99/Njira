@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import (
@@ -66,6 +66,15 @@ class ConsentPage(BaseModel):
     offset: int
 
 
+async def _lock_operator_governance(db: AsyncSession) -> None:
+    """Serialize owner/account mutations across API replicas on PostgreSQL."""
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": "njira:operator-governance"},
+        )
+
+
 @operator_router.get("", response_model=list[OperatorRead], dependencies=[Depends(require_owner)])
 async def list_operators(db: AsyncSession = Depends(get_db)):
     return (await db.execute(
@@ -81,30 +90,32 @@ async def create_operator(
     db: AsyncSession = Depends(get_db),
 ):
     email = str(payload.email).lower()
-    existing = (await db.execute(
-        select(Operator.id).where(Operator.email == email)
-    )).scalar_one_or_none()
-    if existing:
-        raise HTTPException(status_code=409, detail="An operator with this email already exists.")
+    await db.rollback()
+    async with db.begin():
+        await _lock_operator_governance(db)
+        existing = (await db.execute(
+            select(Operator.id).where(Operator.email == email)
+        )).scalar_one_or_none()
+        if existing:
+            raise HTTPException(status_code=409, detail="An operator with this email already exists.")
 
-    operator = Operator(
-        email=email,
-        full_name=payload.full_name,
-        password_hash=hash_password(payload.password),
-        role=payload.role,
-        is_active=True,
-    )
-    db.add(operator)
-    await db.flush()
-    await record_audit(
-        db, actor,
-        action="operator.created",
-        entity_type="operator",
-        entity_id=operator.id,
-        details={"email": operator.email, "role": operator.role},
-        request=request,
-    )
-    await db.commit()
+        operator = Operator(
+            email=email,
+            full_name=payload.full_name,
+            password_hash=hash_password(payload.password),
+            role=payload.role,
+            is_active=True,
+        )
+        db.add(operator)
+        await db.flush()
+        await record_audit(
+            db, actor,
+            action="operator.created",
+            entity_type="operator",
+            entity_id=operator.id,
+            details={"email": operator.email, "role": operator.role},
+            request=request,
+        )
     await db.refresh(operator)
     return operator
 
@@ -117,52 +128,65 @@ async def update_operator(
     actor: OperatorPrincipal = Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
-    target = await db.get(Operator, operator_id)
-    if target is None:
-        raise HTTPException(status_code=404, detail="Operator not found.")
+    await db.rollback()
+    async with db.begin():
+        # Lock before reading the owner count. Requests that passed their auth
+        # dependency concurrently are still serialized against committed state.
+        await _lock_operator_governance(db)
+        target = (await db.execute(
+            select(Operator).where(Operator.id == operator_id).with_for_update()
+        )).scalar_one_or_none()
+        if target is None:
+            raise HTTPException(status_code=404, detail="Operator not found.")
 
-    old_role, old_active = target.role, target.is_active
-    next_role = payload.role if payload.role is not None else target.role
-    next_active = payload.is_active if payload.is_active is not None else target.is_active
+        old_role, old_active = target.role, target.is_active
+        next_role = payload.role if payload.role is not None else target.role
+        next_active = payload.is_active if payload.is_active is not None else target.is_active
 
-    if target.id == actor.id and (next_role != "owner" or not next_active):
-        raise HTTPException(status_code=409, detail="You cannot remove or deactivate your own owner access.")
-
-    loses_owner = target.role == "owner" and target.is_active and (
-        next_role != "owner" or not next_active
-    )
-    if loses_owner:
-        active_owners = await db.scalar(
-            select(func.count()).select_from(Operator).where(
-                Operator.role == "owner", Operator.is_active.is_(True)
+        if target.id == actor.id and (next_role != "owner" or not next_active):
+            raise HTTPException(
+                status_code=409,
+                detail="You cannot remove or deactivate your own owner access.",
             )
+
+        loses_owner = target.role == "owner" and target.is_active and (
+            next_role != "owner" or not next_active
         )
-        if active_owners <= 1:
-            raise HTTPException(status_code=409, detail="At least one active owner account must remain.")
+        if loses_owner:
+            active_owner_ids = (await db.execute(
+                select(Operator.id)
+                .where(Operator.role == "owner", Operator.is_active.is_(True))
+                .order_by(Operator.id)
+                .with_for_update()
+            )).scalars().all()
+            if len(active_owner_ids) <= 1:
+                raise HTTPException(
+                    status_code=409,
+                    detail="At least one active owner account must remain.",
+                )
 
-    changed = {}
-    if payload.full_name is not None:
-        target.full_name = payload.full_name
-        changed["full_name"] = True
-    if payload.password is not None:
-        target.password_hash = hash_password(payload.password)
-        changed["password_reset"] = True
-    if payload.role is not None:
-        target.role = payload.role
-        changed["role"] = {"from": old_role, "to": target.role}
-    if payload.is_active is not None:
-        target.is_active = payload.is_active
-        changed["is_active"] = {"from": old_active, "to": target.is_active}
+        changed = {}
+        if payload.full_name is not None:
+            target.full_name = payload.full_name
+            changed["full_name"] = True
+        if payload.password is not None:
+            target.password_hash = hash_password(payload.password)
+            changed["password_reset"] = True
+        if payload.role is not None:
+            target.role = payload.role
+            changed["role"] = {"from": old_role, "to": target.role}
+        if payload.is_active is not None:
+            target.is_active = payload.is_active
+            changed["is_active"] = {"from": old_active, "to": target.is_active}
 
-    await record_audit(
-        db, actor,
-        action="operator.updated",
-        entity_type="operator",
-        entity_id=target.id,
-        details=changed,
-        request=request,
-    )
-    await db.commit()
+        await record_audit(
+            db, actor,
+            action="operator.updated",
+            entity_type="operator",
+            entity_id=target.id,
+            details=changed,
+            request=request,
+        )
     await db.refresh(target)
     return target
 
