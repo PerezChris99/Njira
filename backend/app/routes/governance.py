@@ -97,7 +97,10 @@ async def create_operator(
             select(Operator.id).where(Operator.email == email)
         )).scalar_one_or_none()
         if existing:
-            raise HTTPException(status_code=409, detail="An operator with this email already exists.")
+            raise HTTPException(
+                status_code=409,
+                detail="An operator with this email already exists.",
+            )
 
         operator = Operator(
             email=email,
@@ -166,18 +169,26 @@ async def update_operator(
                 )
 
         changed = {}
+        revoke_sessions = False
         if payload.full_name is not None:
             target.full_name = payload.full_name
             changed["full_name"] = True
         if payload.password is not None:
             target.password_hash = hash_password(payload.password)
             changed["password_reset"] = True
+            revoke_sessions = True
         if payload.role is not None:
             target.role = payload.role
             changed["role"] = {"from": old_role, "to": target.role}
+            if next_role != old_role:
+                revoke_sessions = True
         if payload.is_active is not None:
             target.is_active = payload.is_active
             changed["is_active"] = {"from": old_active, "to": target.is_active}
+            if next_active != old_active:
+                revoke_sessions = True
+        if revoke_sessions:
+            target.token_version += 1
 
         await record_audit(
             db, actor,

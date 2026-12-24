@@ -23,7 +23,7 @@ Njira is a hackathon prototype with a substantial single-operator core workflow:
 - Load confirmation/cancellation/expiry plus completed, no-show, dispute and dispute-resolution states.
 - Time-bounded unconfirmed reservation holds, automatic expiry, safe load release/rebooking and participant notices.
 - Operations health dashboard for SMS ambiguity/backlog, overdue holds, disputes and long-running calls.
-- Database-backed operator accounts with owner/dispatcher/viewer/auditor role checks and owner account management.
+- Database-backed operator accounts with owner/dispatcher/viewer/auditor role checks, owner account management, enforceable owner MFA and token-version session revocation.
 - Append-only audit and consent evidence, including transparent legacy backfill.
 - Verified privacy request intake, access export, guarded erasure and STOP suppression retention.
 - Configurable retention cleanup for terminal call/SMS logs.
@@ -34,7 +34,7 @@ Njira is a hackathon prototype with a substantial single-operator core workflow:
 
 1. **Reservation operations:** automatic 20-minute unconfirmed-hold expiry is implemented. Dispatch SLA/escalation, proof-of-delivery and customer-visible shipment progress remain.
 2. **Consent evidence:** new grants/withdrawals are ledgered; legacy evidence lacks original wording/provenance, and shipper permission remains an operator attestation rather than direct shipper capture.
-3. **Identity and permissions:** role-based accounts and audit trail exist; MFA, SSO and formal access-review workflows remain.
+3. **Identity and permissions:** role-based accounts, audit trail, enforceable owner MFA and token-version session revocation exist; enterprise SSO and formal access-review workflows remain.
 4. **Privacy lifecycle:** verified export and guarded erasure exist; legal holds, provider-side deletion, market-reviewed legal identity/policies and customer-approved retention schedules remain.
 5. **Exceptional SMS handling:** an uncertain message without a provider SID requires manual provider investigation. No blind resend is provided.
 6. **Customer operations:** no finished customer provisioning, licensing, upgrade or rollback process for separate installations.
@@ -51,7 +51,7 @@ Before real customer data or production traffic:
 - Verify Twilio PSTN/WSS, callback signatures, reconnect handling, SMS delivery, STOP/START and provider reconciliation with controlled numbers.
 - Measure Gemini extraction quality/latency and concurrent call performance in staging.
 - Establish TLS, secrets management, backups/restore, monitoring, incident response, a customer-approved retention schedule and market-specific legal approvals.
-- Validate migrations 0008/0009/0010 against a representative existing database and verify immutable audit/consent trigger behavior.
-- Exercise operator role changes, disabled-account revocation, privacy export, erasure blocking for active loads and the retained STOP-suppression exception.
+- Validate migrations 0008/0009/0010/0011/0012 against a representative existing database and verify immutable audit/consent trigger behavior.
+- Exercise operator role changes, password-reset/session-version revocation, disabled-account revocation, restricted MFA enrollment, TOTP replay rejection, one-use recovery codes, privacy export, erasure blocking for active loads and retained STOP suppression.
 
 No test, deployment or provider success is claimed by source inspection alone. See [the full code audit](code-audit.md) for implementation details and the exact remaining engineering work.

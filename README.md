@@ -52,9 +52,9 @@ When no suitable load is available, Njira can ask for permission to register the
 | Reservation lifecycle | Confirmation, cancellation, completion, no-show, dispute and dispute resolution with reasons, audit and participant notifications; unconfirmed holds expire after a configurable period and safe listings reopen for rebooking |
 | Notifications | Transactional SMS outbox, background worker, bounded retries, provider callbacks and SID-based reconciliation |
 | Consent | Explicit driver opt-in, operator-attested shipper consent, purpose-specific evidence and persistent STOP/START suppression |
-| Operator workspace | Owner, dispatcher, viewer and auditor roles; account management; load board, governance views and operational health alerts |
+| Operator workspace | Owner, dispatcher, viewer and auditor roles; owner MFA enforcement in production; account management; load board, governance views and operational health alerts |
 | Privacy and retention | Verified access export, guarded erasure, STOP suppression preservation and configurable call/SMS retention cleanup |
-| Runtime foundations | Alembic migrations, Redis call state, rate limiting, security headers, trusted-proxy handling and Docker Compose services including SMS and reservation-maintenance workers |
+| Runtime foundations | Alembic migrations, encrypted TOTP MFA and one-use recovery codes, Redis call state, rate limiting, security headers, trusted-proxy handling and Docker Compose services including SMS and reservation-maintenance workers |
 
 ### Initial market focus
 
@@ -94,7 +94,7 @@ A complete demonstration covers a driver call, route/capacity/date capture, a da
 
 **Current classification: advanced single-installation pilot candidate, pending full validation.** The code includes operator roles, reservation close-out and automatic hold expiry, audit and consent evidence, verified privacy-request handling, configurable call/SMS retention and operational health alerts. It is a stronger foundation than the original single-operator prototype, but it is not a 100%-verified production release.
 
-Njira is designed to be deployed as a separate installation for each customer; it is not a shared multi-tenant SaaS service. MFA/SSO, automated dispatch escalation, proof of delivery, customer provisioning/licensing, browser regression coverage, performance benchmarks and final legal/compliance review remain open. See the code-level audit and commercial-readiness assessment for the full list and acceptance gates.
+Njira is designed to be deployed as a separate installation for each customer; it is not a shared multi-tenant SaaS service. Enterprise SSO, automated dispatch escalation, proof of delivery, customer provisioning/licensing, browser regression coverage, performance benchmarks and final legal/compliance review remain open. See the code-level audit and commercial-readiness assessment for the full list and acceptance gates.
 
 Do not use it with confidential or regulated customer workloads until the remaining controls and provider/hosting configuration have been reviewed and staging tests recorded. The project does not claim production certification, measured environmental impact or proven large-scale call capacity.
 

@@ -80,7 +80,7 @@ An append-only ledger now records phone, purpose, action, wording/version, chann
 
 ### 3. Operator identity and authorization
 
-Database-backed operator accounts, owner/dispatcher/viewer/auditor roles, owner-managed account lifecycle and per-request database role checks now exist. MFA, SSO, recovery codes, session revocation UI, role-policy review and external identity-provider integration remain.
+Database-backed operator accounts, owner/dispatcher/viewer/auditor roles, owner-managed account lifecycle and per-request database role checks now exist. Authenticator-based TOTP MFA uses encrypted secrets, replay-checked codes, one-use recovery codes and restricted setup-only sessions. Staging/production owners must complete MFA before workspace access. Token-version checks revoke existing sessions after MFA changes, password resets, role changes and account activation changes. Enterprise SSO and formal role-policy review remain.
 
 ### 4. Privacy and data lifecycle
 
@@ -104,12 +104,15 @@ The repository contains Docker Compose and deployment guidance, but not a finish
 
 ## Migration considerations
 
-Four migrations were added during the audit and readiness pass:
+Seven migrations were added during the audit and readiness pass:
 
 - `0006_operational_integrity`: load idempotency columns, database checks, active-alert uniqueness, operational indexes, and migration of ambiguous legacy SMS `sending` rows to `uncertain`.
 - `0007_expired_loads`: adds the `expired` load status.
 - `0008_operator_consent_audit_lifecycle`: creates operator/audit/consent tables, appends legacy consent assertions and expands reservation/load statuses.
 - `0009_privacy_requests`: creates privacy request cases and allows only a controlled phone redaction on immutable consent evidence.
+- `0010_reservation_hold_expiry`: adds configurable reservation hold expiry and active-only reservation uniqueness so expired holds can be rebooked without deleting history.
+- `0011_operator_mfa`: adds encrypted TOTP secrets, MFA state, replay tracking and hashed recovery codes to operator accounts.
+- `0012_operator_token_version`: adds per-operator token versioning so MFA changes, password resets, role changes and activation changes revoke previously issued sessions.
 
 Before applying migration 0006 to an existing database, run a data preflight for legacy loads/alerts that violate the new capacity, price or distinct-route constraints. The migration deliberately does not silently rewrite invalid commercial records. Keep the SMS worker stopped during the status-splitting migration and reconcile the old `sending` rows using their provider records before any manual resend.
 
@@ -134,4 +137,4 @@ No runtime result is claimed by this audit. The following evidence is still requ
 
 The source is not yet a 100%-verified or commercially complete system. Some of the remaining items are runtime acceptance tests; others are genuine application capabilities and governance controls that have not yet been built. It would be misleading to say that only deployment and live testing remain.
 
-The next engineering milestone is now to validate the expanded operator, consent, privacy, retention and reservation lifecycle code against PostgreSQL and a browser runner, then close the remaining MFA/SSO, dispatch escalation, proof-of-delivery, legal-policy and customer-installation tasks before a controlled production acceptance run.
+The next engineering milestone is now to validate the expanded operator, consent, privacy, retention and reservation lifecycle code against PostgreSQL and a browser runner, then close the remaining SSO, dispatch escalation, proof-of-delivery, legal-policy and customer-installation tasks before a controlled production acceptance run.

@@ -16,12 +16,14 @@ The frontend image is a production static build served by Nginx. The Dockerfile 
 - Run API, PostgreSQL and Redis as managed services or separately managed containers.
 - Run at least one `sms-worker` replica and one `reservation-maintainer` replica. Database row locks and transaction-scoped locks prevent duplicate SMS claims and duplicate hold expiry.
 - Use TLS at the edge; route WebSocket upgrade requests to the API. Keep published service ports private or bound to loopback, and configure `TRUSTED_PROXY_IPS` for the exact proxy peers.
-- Set a long random JWT secret and an admin password hash. Set `APP_ENV=production`.
+- Set a long random JWT secret, an admin password hash and a Fernet `MFA_ENCRYPTION_KEY`. Set `APP_ENV=production` and `MFA_REQUIRED_ROLES=owner` (add other roles only when required by the customer's access policy). Generate the MFA key with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; keep it stable and back it up securely.
 - Set `PUBLIC_BASE_URL` to the exact public HTTPS origin; it is used to construct Twilio webhook and WSS signature targets.
 - Set production Twilio credentials, a public phone number, callback URL, CORS origins and a verified Gemini model.
+- Ensure every owner completes MFA enrollment through the Account security page before using the operator workspace. Save the one-time recovery codes securely.
 - Keep `TWILIO_VALIDATE_SIGNATURE=true`; set Redis persistence/high availability and PostgreSQL backups.
 - Run Alembic migrations once as a release step; the Compose `migrate` service is a one-shot job and does not run inside API replicas.
 - Use a least-privilege DB user; separate migration credentials from runtime credentials where possible.
+- MFA enrollment and disable, password resets, role changes and account activation changes increment the operator token version so existing sessions are rejected on their next API request.
 - Monitor `/api/operations/health` for uncertain/failed SMS, stale holds, disputes and long-running calls; also monitor API errors, webhook response time, provider callbacks and DB pool saturation.
 - `RESERVATION_HOLD_MINUTES` defaults to 20 and applies to new unconfirmed holds. Set it to the agreed commercial policy; confirmed reservations are never expired by this worker.
 - Configure `CALL_RETENTION_DAYS` and `SMS_RETENTION_DAYS` from the customer's approved retention schedule. They default to `0` (disabled); do not invent a period. Schedule `docker compose exec backend python -m scripts.run_retention` only after the policy is approved. This job purges only old terminal call/SMS logs and writes an audit event; it never purges active calls, uncertain SMS, freight transactions, consent evidence or audit events.
