@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal
 from app.models.alert import LoadAlert
-from app.models.audit_event import AuditEvent
 from app.models.call import Call
 from app.models.consent_event import ConsentEvent
 from app.models.load import Load
@@ -16,7 +15,6 @@ from app.models.reservation import Reservation
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
 from app.services.audit_service import record_audit
-from app.time_utils import as_utc
 
 REDACTED_PHONE = "+000000000000"
 REDACTED_CONSENT_PHONE = "[redacted]"
@@ -168,10 +166,10 @@ async def anonymize_subject(
 
     await db.rollback()
     async with db.begin():
-        case = (await db.execute(
+        privacy_row = (await db.execute(
             select(PrivacyRequest).where(PrivacyRequest.id == privacy_request.id).with_for_update()
         )).scalar_one_or_none()
-        if case is None or case.status not in {"received", "in_review"} or case.subject_phone != phone:
+        if privacy_row is None or privacy_row.status not in {"received", "in_review"} or privacy_row.subject_phone != phone:
             raise HTTPException(status_code=409, detail="Privacy request changed; refresh before proceeding.")
 
         active_shipper_load = (await db.execute(
@@ -226,10 +224,13 @@ async def anonymize_subject(
                 body="[REDACTED after verified data erasure request]",
                 last_error=None,
                 status=case(
-                    (SmsLog.status.in_(["pending", "submitting", "failed"]), "cancelled"),
+                    (SmsLog.status == "submitting", "uncertain"),
+                    (
+                        SmsLog.status.in_(["pending", "failed"]) & SmsLog.twilio_sid.is_(None),
+                        "cancelled",
+                    ),
                     else_=SmsLog.status,
                 ),
-                twilio_sid=None,
             )
         )).rowcount or 0, 0)
 
@@ -246,11 +247,11 @@ async def anonymize_subject(
             )
         )).rowcount or 0, 0)
 
-        case.subject_phone = None
-        case.status = "fulfilled"
-        case.completed_at = datetime.now(timezone.utc)
-        case.suppression_record_retained = suppression_exists
-        case.decision_notes = (
+        privacy_row.subject_phone = None
+        privacy_row.status = "fulfilled"
+        privacy_row.completed_at = datetime.now(timezone.utc)
+        privacy_row.suppression_record_retained = suppression_exists
+        privacy_row.decision_notes = (
             "Personal identifiers were redacted from Njira operational records. "
             + (
                 "The STOP suppression record was retained solely to prevent future unsolicited SMS."
@@ -264,7 +265,7 @@ async def anonymize_subject(
             actor,
             action="privacy.erasure.completed",
             entity_type="privacy_request",
-            entity_id=case.id,
+            entity_id=privacy_row.id,
             details={
                 "redacted_record_counts": counts,
                 "suppression_record_retained": suppression_exists,
@@ -273,8 +274,8 @@ async def anonymize_subject(
         )
 
     return {
-        "request_id": case.id,
-        "status": case.status,
+        "request_id": privacy_row.id,
+        "status": privacy_row.status,
         "redacted_record_counts": counts,
         "suppression_record_retained": suppression_exists,
     }
