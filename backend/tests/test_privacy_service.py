@@ -109,6 +109,22 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
         status="completed",
         completed_at=datetime.now(timezone.utc),
     )
+    shipper_linked_load = Load(
+        origin="Gulu", origin_key="gulu", destination="Kampala", destination_key="kampala",
+        cargo="coffee", weight_tonnes=Decimal("6"),
+        pickup_date=datetime.now(timezone.utc) - timedelta(days=3),
+        price=Decimal("20000"), currency="UGX", shipper_phone=SUBJECT,
+        shipper_sms_consent=True, status="completed",
+    )
+    db_session.add(shipper_linked_load)
+    await db_session.flush()
+    shipper_linked_reservation = Reservation(
+        load_id=shipper_linked_load.id,
+        call_sid="CA-privacy-shipper-linked",
+        driver_phone=OTHER_PARTY,
+        status="completed",
+        dispute_reason=f"Contact the shipper at {SUBJECT}",
+    )
     call = Call(
         call_sid="CA-privacy-erasure",
         caller_phone=SUBJECT,
@@ -150,13 +166,17 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
         identity_verified_by_operator_id=actor.id,
         received_by_operator_id=actor.id,
     )
-    db_session.add_all([load, reservation, call, sms, alert, consent, opt_out, privacy_request])
+    db_session.add_all([
+        load, reservation, shipper_linked_reservation, call, sms,
+        alert, consent, opt_out, privacy_request,
+    ])
     await db_session.commit()
 
     result = await anonymize_subject(db_session, privacy_request, actor, None)
 
     await db_session.refresh(load)
     await db_session.refresh(reservation)
+    await db_session.refresh(shipper_linked_reservation)
     await db_session.refresh(sms)
     await db_session.refresh(consent)
     await db_session.refresh(privacy_request)
@@ -166,6 +186,8 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
     assert load.shipper_phone == REDACTED_PHONE
     assert load.shipper_name is None and load.notes is None
     assert reservation.driver_phone == REDACTED_PHONE
+    assert shipper_linked_reservation.driver_phone == OTHER_PARTY
+    assert shipper_linked_reservation.dispute_reason is None
     assert await db_session.get(Call, call.id) is None
     assert sms.to_phone == REDACTED_PHONE
     assert sms.body.startswith("[REDACTED")
