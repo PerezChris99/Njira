@@ -9,6 +9,7 @@ from app.auth import OperatorPrincipal, require_dispatcher, require_operator, re
 from app.db import get_db
 from app.models.privacy_request import PrivacyRequest
 from app.schemas.privacy import (
+    PrivacyIdentityVerificationRequest,
     PrivacyRequestCreate,
     PrivacyRequestUpdate,
 )
@@ -37,6 +38,9 @@ def _serialize_request(row: PrivacyRequest) -> dict:
         "decision_notes": row.decision_notes,
         "received_by_operator_id": row.received_by_operator_id,
         "identity_verified_at": row.identity_verified_at,
+        "identity_verification_method": row.identity_verification_method,
+        "identity_verification_reference": row.identity_verification_reference,
+        "identity_verified_by_operator_id": row.identity_verified_by_operator_id,
         "completed_at": row.completed_at,
         "suppression_record_retained": row.suppression_record_retained,
         "created_at": row.created_at,
@@ -105,6 +109,7 @@ async def create_privacy_request(
 @router.post("/{request_id}/verify")
 async def verify_privacy_request_identity(
     request_id: str,
+    payload: PrivacyIdentityVerificationRequest,
     request: Request,
     actor: OperatorPrincipal = Depends(require_owner),
     db: AsyncSession = Depends(get_db),
@@ -119,6 +124,9 @@ async def verify_privacy_request_identity(
         if row.status in {"fulfilled", "rejected"}:
             raise HTTPException(status_code=409, detail="A closed privacy request cannot be verified.")
         row.identity_verified_at = datetime.now(timezone.utc)
+        row.identity_verification_method = payload.verification_method
+        row.identity_verification_reference = payload.evidence_reference
+        row.identity_verified_by_operator_id = actor.id
         row.status = "in_review"
         await record_audit(
             db,
@@ -126,7 +134,11 @@ async def verify_privacy_request_identity(
             action="privacy.request.identity_verified",
             entity_type="privacy_request",
             entity_id=row.id,
-            details={"request_type": row.request_type},
+            details={
+                "request_type": row.request_type,
+                "verification_method": payload.verification_method,
+                "evidence_reference": payload.evidence_reference,
+            },
             request=request,
         )
     await db.refresh(row)
@@ -220,8 +232,13 @@ async def update_privacy_request(
                 status_code=409,
                 detail="Access requests must use the export action; erasure requests must use the guarded erase action.",
             )
-        if payload.status == "fulfilled" and row.identity_verified_at is None:
-            raise HTTPException(status_code=409, detail="Verify identity before fulfilling this request.")
+        if payload.status == "fulfilled" and (
+            row.identity_verified_at is None
+            or row.identity_verification_method is None
+            or row.identity_verification_reference is None
+            or row.identity_verified_by_operator_id is None
+        ):
+            raise HTTPException(status_code=409, detail="Record identity verification method and evidence before fulfilling this request.")
         row.status = payload.status
         row.decision_notes = payload.decision_notes
         if payload.status in {"fulfilled", "rejected"}:
