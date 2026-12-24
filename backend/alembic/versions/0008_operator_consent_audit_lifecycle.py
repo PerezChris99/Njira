@@ -27,6 +27,10 @@ def upgrade():
         ),
     )
 
+    # ORM defaults populate this field; remove the temporary DDL default so
+    # schema metadata and database behavior stay aligned.
+    op.alter_column("operators", "is_active", server_default=None)
+
     op.create_table(
         "audit_events",
         sa.Column("id", sa.String(length=36), primary_key=True, nullable=False),
