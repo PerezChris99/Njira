@@ -130,7 +130,7 @@ def upgrade():
     """)
     op.execute("""
         INSERT INTO consent_events (
-            id, created_at, occurred_at, phone, purpose, action, channel,
+            id, created_at, occurred_at, actor_operator_id, phone, purpose, action, channel,
             wording_version, wording, source_ref, metadata_json
         )
         SELECT
