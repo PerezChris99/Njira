@@ -162,8 +162,13 @@ async def anonymize_subject(
     phone = privacy_request.subject_phone
     if not phone or privacy_request.request_type != "erasure":
         raise HTTPException(status_code=409, detail="This is not an open erasure request.")
-    if privacy_request.identity_verified_at is None:
-        raise HTTPException(status_code=409, detail="Verify the requester's identity before erasure.")
+    if (
+        privacy_request.identity_verified_at is None
+        or privacy_request.identity_verification_method is None
+        or privacy_request.identity_verification_reference is None
+        or privacy_request.identity_verified_by_operator_id is None
+    ):
+        raise HTTPException(status_code=409, detail="Record identity verification method and evidence before erasure.")
 
     await db.rollback()
     async with db.begin():
@@ -173,7 +178,15 @@ async def anonymize_subject(
         privacy_row = (await db.execute(
             select(PrivacyRequest).where(PrivacyRequest.id == privacy_request.id).with_for_update()
         )).scalar_one_or_none()
-        if privacy_row is None or privacy_row.status not in {"received", "in_review"} or privacy_row.subject_phone != phone:
+        if (
+            privacy_row is None
+            or privacy_row.status not in {"received", "in_review"}
+            or privacy_row.subject_phone != phone
+            or privacy_row.identity_verified_at is None
+            or privacy_row.identity_verification_method is None
+            or privacy_row.identity_verification_reference is None
+            or privacy_row.identity_verified_by_operator_id is None
+        ):
             raise HTTPException(status_code=409, detail="Privacy request changed; refresh before proceeding.")
 
         active_call = (await db.execute(
