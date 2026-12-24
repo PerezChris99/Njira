@@ -94,11 +94,11 @@ def upgrade():
     # Audit and consent records are evidence, not mutable application state.
     op.execute("""
         CREATE FUNCTION njia_reject_immutable_event_change()
-        RETURNS trigger AS $
+        RETURNS trigger AS $$
         BEGIN
             RAISE EXCEPTION 'Immutable evidence records cannot be updated or deleted';
         END;
-        $ LANGUAGE plpgsql
+        $$ LANGUAGE plpgsql
     """)
     op.execute("""
         CREATE TRIGGER trg_audit_events_immutable
