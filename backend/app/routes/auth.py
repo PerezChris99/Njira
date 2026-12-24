@@ -81,7 +81,9 @@ async def login(request: Request, payload: LoginRequest, db: AsyncSession = Depe
     await db.commit()
 
     return TokenResponse(
-        access_token=create_access_token(operator.email, operator.role, operator.id),
+        access_token=create_access_token(
+            operator.email, operator.role, operator.id, operator.token_version
+        ),
         role=operator.role,
         email=operator.email,
         full_name=operator.full_name,
