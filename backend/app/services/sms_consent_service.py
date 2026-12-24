@@ -1,6 +1,6 @@
 import re
 
-from sqlalchemy import and_, delete, or_, text, update
+from sqlalchemy import and_, delete, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +26,47 @@ async def lock_sms_phone(db: AsyncSession, phone: str) -> None:
             text("SELECT pg_advisory_xact_lock(hashtextextended(:phone, 0))"),
             {"phone": phone},
         )
+
+
+async def record_consent_once(
+    db: AsyncSession,
+    *,
+    phone: str,
+    purpose: str,
+    action: str,
+    channel: str,
+    wording_version: str,
+    wording: str,
+    source_ref: str | None,
+    metadata_json: dict | None = None,
+    actor_operator_id: str | None = None,
+) -> bool:
+    """Append one consent event per phone/purpose/action/channel/source reference."""
+    if source_ref is not None:
+        existing = (await db.execute(
+            select(ConsentEvent.id).where(
+                ConsentEvent.phone == phone,
+                ConsentEvent.purpose == purpose,
+                ConsentEvent.action == action,
+                ConsentEvent.channel == channel,
+                ConsentEvent.source_ref == source_ref,
+            ).limit(1)
+        )).scalar_one_or_none()
+        if existing is not None:
+            return False
+
+    db.add(ConsentEvent(
+        actor_operator_id=actor_operator_id,
+        phone=phone,
+        purpose=purpose,
+        action=action,
+        channel=channel,
+        wording_version=wording_version,
+        wording=wording,
+        source_ref=source_ref,
+        metadata_json=metadata_json or {},
+    ))
+    return True
 
 
 async def apply_sms_keyword(
@@ -96,7 +137,8 @@ async def apply_sms_keyword(
             )
         )
         for purpose in ("transactional_sms", "load_alerts"):
-            db.add(ConsentEvent(
+            await record_consent_once(
+                db,
                 phone=normalized_phone,
                 purpose=purpose,
                 action="revoked",
@@ -105,14 +147,15 @@ async def apply_sms_keyword(
                 wording="The recipient sent a STOP-family keyword to withdraw SMS permission.",
                 source_ref=source_ref,
                 metadata_json={"keyword": command},
-            ))
+            )
         return "opted_out"
 
     if command in START_KEYWORDS:
         await db.execute(delete(SmsOptOut).where(SmsOptOut.phone == normalized_phone))
         # START restores general transactional SMS permission, but does not
         # re-enrol a separate load-alert subscription.
-        db.add(ConsentEvent(
+        await record_consent_once(
+            db,
             phone=normalized_phone,
             purpose="transactional_sms",
             action="granted",
@@ -121,7 +164,7 @@ async def apply_sms_keyword(
             wording="The recipient sent START to restore SMS permission.",
             source_ref=source_ref,
             metadata_json={"keyword": command},
-        ))
+        )
         return "opted_in"
 
     return "ignored"
