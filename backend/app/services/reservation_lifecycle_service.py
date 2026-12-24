@@ -8,6 +8,7 @@ from app.auth import OperatorPrincipal
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.services.audit_service import record_audit
+from app.services.sms_consent_service import lock_sms_phone
 from app.services.sms_service import enqueue_sms
 from app.services.transaction_lock_service import lock_load_operation
 from app.time_utils import as_utc
