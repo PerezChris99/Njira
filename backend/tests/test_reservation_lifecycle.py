@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from app.auth import OperatorPrincipal
 from app.models.audit_event import AuditEvent
+from app.models.sms import SmsLog
 from app.models.load import Load
 from app.models.operator import Operator
 from app.models.reservation import Reservation
@@ -159,3 +160,63 @@ async def test_completion_cannot_be_applied_to_open_or_reserved_load(db_session)
     with pytest.raises(HTTPException) as error:
         await transition_reservation(db_session, load.id, "complete", actor, None)
     assert error.value.status_code == 409
+
+
+
+@pytest.mark.asyncio
+async def test_no_show_can_be_disputed_and_replayed_without_duplicate_events(db_session):
+    load, reservation, actor = await make_context(
+        db_session, status="confirmed", pickup_delta_minutes=-120
+    )
+
+    first_no_show = await transition_reservation(
+        db_session, load.id, "no_show", actor, None,
+        reason="Driver did not arrive at the agreed pickup location.",
+    )
+    replayed_no_show = await transition_reservation(
+        db_session, load.id, "no_show", actor, None,
+    )
+    assert first_no_show.status == "no_show"
+    assert replayed_no_show.status == "no_show"
+
+    no_show_sms = (await db_session.execute(
+        select(SmsLog).where(
+            SmsLog.idempotency_key.like(f"reservation-no_show:{reservation.id}:%")
+        )
+    )).scalars().all()
+    no_show_audit = (await db_session.execute(
+        select(AuditEvent).where(
+            AuditEvent.action == "reservation.no_show",
+            AuditEvent.entity_id == reservation.id,
+        )
+    )).scalars().all()
+    assert len(no_show_sms) == 2
+    assert len(no_show_audit) == 1
+
+    disputed = await transition_reservation(
+        db_session,
+        load.id,
+        "dispute",
+        actor,
+        None,
+        reason="The driver disputes the recorded no-show and provided arrival evidence.",
+    )
+    replayed_dispute = await transition_reservation(
+        db_session, load.id, "dispute", actor, None,
+    )
+    assert disputed.status == "disputed"
+    assert replayed_dispute.status == "disputed"
+
+    dispute_sms = (await db_session.execute(
+        select(SmsLog).where(
+            SmsLog.idempotency_key.like(f"reservation-dispute:{reservation.id}:%")
+        )
+    )).scalars().all()
+    dispute_audit = (await db_session.execute(
+        select(AuditEvent).where(
+            AuditEvent.action == "reservation.dispute",
+            AuditEvent.entity_id == reservation.id,
+        )
+    )).scalars().all()
+    assert len(dispute_sms) == 2
+    assert len(dispute_audit) == 1
