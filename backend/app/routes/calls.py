@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.auth import OperatorPrincipal, require_operator
+from app.auth import require_operator
 from app.db import get_db
 from app.models.call import Call
 from app.schemas.call import CallPage, CallRead
