@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal
 from app.models.alert import LoadAlert
-from app.models.audit_event import AuditEvent
 from app.models.consent_event import ConsentEvent
 from app.models.load import Load
 from app.models.reservation import Reservation
