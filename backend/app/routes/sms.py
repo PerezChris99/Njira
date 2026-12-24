@@ -1,14 +1,15 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import require_admin
+from app.auth import OperatorPrincipal, require_dispatcher, require_operator
 from app.db import get_db
 from app.models.sms import SmsLog
 from app.schemas.sms import SmsPage, SmsRead
+from app.services.audit_service import record_audit
 from app.services.sms_service import reconcile_sms
 
-router = APIRouter(prefix="/api/sms", tags=["sms"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/sms", tags=["sms"], dependencies=[Depends(require_operator)])
 
 
 @router.get("", response_model=SmsPage)
@@ -28,6 +29,18 @@ async def list_sms(
 @router.post("/{outbox_id}/reconcile", response_model=SmsRead)
 async def reconcile_sms_status(
     outbox_id: str,
+    request: Request,
+    actor: OperatorPrincipal = Depends(require_dispatcher),
     db: AsyncSession = Depends(get_db),
 ):
-    return await reconcile_sms(db, outbox_id)
+    row = await reconcile_sms(db, outbox_id)
+    await record_audit(
+        db, actor,
+        action="sms.reconciled",
+        entity_type="sms",
+        entity_id=row.id,
+        details={"status": row.status, "twilio_sid": row.twilio_sid},
+        request=request,
+    )
+    await db.commit()
+    return row
