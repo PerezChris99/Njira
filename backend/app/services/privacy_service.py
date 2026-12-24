@@ -19,7 +19,9 @@ from app.services.sms_consent_service import lock_sms_phone
 
 REDACTED_PHONE = "+000000000000"
 REDACTED_CONSENT_PHONE = "[redacted]"
-_E164_PATTERN = re.compile(r"\+[1-9]\d{7,14}")
+_PHONE_PATTERN = re.compile(
+    r"(?<!\w)(?:\+[1-9]\d{7,14}|0\d(?:[\s().-]?\d){7,11})(?!\w)"
+)
 
 
 def mask_phone(phone: str | None) -> str | None:
@@ -31,7 +33,7 @@ def mask_phone(phone: str | None) -> str | None:
 def _redact_embedded_phone_numbers(value: str | None) -> str | None:
     if value is None:
         return None
-    return _E164_PATTERN.sub("[redacted contact]", value)
+    return _PHONE_PATTERN.sub("[redacted contact]", value)
 
 
 async def build_subject_export(db: AsyncSession, phone: str) -> dict:
