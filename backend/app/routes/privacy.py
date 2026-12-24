@@ -11,7 +11,6 @@ from app.models.audit_event import AuditEvent
 from app.models.privacy_request import PrivacyRequest
 from app.schemas.privacy import (
     PrivacyRequestCreate,
-    PrivacyRequestRead,
     PrivacyRequestUpdate,
 )
 from app.services.audit_service import record_audit
