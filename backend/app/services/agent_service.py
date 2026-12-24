@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.alert import LoadAlert
+from app.models.consent_event import ConsentEvent
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
 from app.schemas.session import SessionState
@@ -269,6 +270,24 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
             pickup_date=state.pickup_date.date(),
             expires_at=state.pickup_date + timedelta(days=1),
         ))
+    db.add(ConsentEvent(
+        phone=state.caller_phone,
+        purpose="load_alerts",
+        action="granted",
+        channel="voice",
+        wording_version="driver-load-alert-v1",
+        wording=(
+            "Would you like me to text this number when a matching load is posted? "
+            "You may stop SMS at any time by replying STOP."
+        ),
+        source_ref=state.call_sid,
+        metadata_json={
+            "origin": state.origin,
+            "destination": state.destination,
+            "capacity_tonnes": state.capacity_tonnes,
+            "pickup_date": state.pickup_date.date().isoformat(),
+        },
+    ))
     await db.commit()
     state.alert_registered = True
     state.alert_opt_in_pending = False
