@@ -220,3 +220,20 @@ async def test_no_show_can_be_disputed_and_replayed_without_duplicate_events(db_
     )).scalars().all()
     assert len(dispute_sms) == 2
     assert len(dispute_audit) == 1
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_hold_cannot_be_marked_no_show(db_session):
+    load, reservation, actor = await make_context(
+        db_session, status="reserved", pickup_delta_minutes=-120
+    )
+    with pytest.raises(HTTPException) as error:
+        await transition_reservation(
+            db_session,
+            load.id,
+            "no_show",
+            actor,
+            None,
+            reason="Driver did not arrive for pickup.",
+        )
+    assert error.value.status_code == 409
