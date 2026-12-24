@@ -29,6 +29,13 @@ class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=200)
 
+    @field_validator("password")
+    @classmethod
+    def password_byte_limit(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Passwords must not exceed 72 UTF-8 bytes.")
+        return value
+
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
@@ -38,12 +45,18 @@ class LoginRequest(BaseModel):
 def hash_password(password: str) -> str:
     if len(password) < 12:
         raise ValueError("Passwords must contain at least 12 characters.")
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("ascii")
+    password_bytes = password.encode("utf-8")
+    if len(password_bytes) > 72:
+        raise ValueError("Passwords must not exceed 72 UTF-8 bytes.")
+    return bcrypt.hashpw(password_bytes, bcrypt.gensalt(rounds=12)).decode("ascii")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
     try:
-        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("ascii"))
+        password_bytes = password.encode("utf-8")
+        if len(password_bytes) > 72:
+            return False
+        return bcrypt.checkpw(password_bytes, password_hash.encode("ascii"))
     except (ValueError, TypeError, UnicodeError):
         return False
 
