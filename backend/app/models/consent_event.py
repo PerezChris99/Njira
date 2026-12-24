@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, JSON, String
+from sqlalchemy import DateTime, ForeignKey, Index, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
@@ -12,6 +12,9 @@ class ConsentEvent(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "consent_events"
     __table_args__ = (Index("ix_consent_phone_purpose_time", "phone", "purpose", "occurred_at"),)
 
+    actor_operator_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("operators.id", ondelete="SET NULL")
+    )
     phone: Mapped[str] = mapped_column(String(20), nullable=False)
     purpose: Mapped[str] = mapped_column(String(32), nullable=False)
     action: Mapped[str] = mapped_column(String(16), nullable=False)
