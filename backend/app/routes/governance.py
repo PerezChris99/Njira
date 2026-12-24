@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import (
@@ -76,7 +77,12 @@ async def _lock_operator_governance(db: AsyncSession) -> None:
 
 
 async def _assert_current_owner(db: AsyncSession, actor: OperatorPrincipal) -> None:
-    current = await db.get(Operator, actor.id)
+    current = (await db.execute(
+        select(Operator)
+        .where(Operator.id == actor.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
     if current is None or not current.is_active or current.role != "owner":
         raise HTTPException(status_code=403, detail="Owner permission is no longer active.")
 
@@ -114,7 +120,10 @@ async def create_operator(
             is_active=True,
         )
         db.add(operator)
-        await db.flush()
+        try:
+            await db.flush()
+        except IntegrityError:
+            raise HTTPException(status_code=409, detail="An operator with this email already exists.") from None
         await record_audit(
             db, actor,
             action="operator.created",
