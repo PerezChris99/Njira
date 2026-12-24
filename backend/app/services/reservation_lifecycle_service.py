@@ -131,8 +131,6 @@ async def transition_reservation(
                 return load
             if reservation.status != "disputed" or load.status != "disputed":
                 raise HTTPException(status_code=409, detail="Only a disputed reservation can be resolved.")
-            if outcome not in {"completed", "cancelled"}:
-                raise HTTPException(status_code=422, detail="Resolution outcome must be completed or cancelled.")
             if not reason or len(reason.strip()) < 10:
                 raise HTTPException(status_code=422, detail="A resolution explanation of at least ten characters is required.")
             if outcome == "completed":
