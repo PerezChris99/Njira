@@ -59,7 +59,7 @@ The audit also corrected several correctness risks around duplicate load creatio
 - Added reservation completion, a 60-minute no-show grace rule, dispute opening and owner/dispatcher dispute resolution with reason requirements, participant outbox notices and audit events.
 - Added consent evidence for voice alert opt-in, shipper load-post assertions and STOP/START keywords; legacy assertions are backfilled with explicit provenance limitations rather than invented wording.
 - Added privacy request intake, owner identity verification, subject export with other-party contacts redacted and guarded erasure after active/disputed freight work is closed. An SMS STOP suppression entry is retained where needed to prevent later unsolicited messages.
-- Added configurable one-shot retention cleanup for old terminal call/SMS logs. The defaults are disabled until the operator applies an approved retention policy. Audit, consent, load and reservation evidence is not purged by this job.
+- Added configurable daily retention cleanup for old terminal call/SMS logs through a dedicated Compose worker and one-shot command. The defaults are disabled until the operator applies an approved retention policy. Audit, consent, load and reservation evidence is not purged by this job.
 
 ## Important code still missing
 
