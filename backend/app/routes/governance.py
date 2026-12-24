@@ -165,6 +165,11 @@ async def update_operator(
                     detail="At least one active owner account must remain.",
                 )
 
+        security_changed = (
+            payload.password is not None
+            or (payload.role is not None and payload.role != old_role)
+            or (payload.is_active is not None and payload.is_active != old_active)
+        )
         changed = {}
         if payload.full_name is not None:
             target.full_name = payload.full_name
@@ -178,6 +183,10 @@ async def update_operator(
         if payload.is_active is not None:
             target.is_active = payload.is_active
             changed["is_active"] = {"from": old_active, "to": target.is_active}
+
+        if security_changed:
+            target.token_version += 1
+            changed["sessions_revoked"] = True
 
         await record_audit(
             db, actor,
