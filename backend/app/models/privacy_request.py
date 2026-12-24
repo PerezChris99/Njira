@@ -43,7 +43,9 @@ class PrivacyRequest(IdMixin, CreatedAtMixin, Base):
     identity_verification_method: Mapped[str | None] = mapped_column(String(32))
     identity_verification_reference: Mapped[str | None] = mapped_column(String(128))
     identity_verified_by_operator_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("operators.id", ondelete="SET NULL")
+        String(36), ForeignKey(
+            "operators.id", ondelete="SET NULL", name="fk_privacy_requests_verified_by"
+        )
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suppression_record_retained: Mapped[bool] = mapped_column(default=False, nullable=False)
