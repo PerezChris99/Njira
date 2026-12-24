@@ -98,7 +98,12 @@ async def sms_inbound(request: Request):
         from app.services.sms_consent_service import apply_sms_keyword
 
         async with SessionLocal() as db:
-            await apply_sms_keyword(db, phone, keyword)
+            await apply_sms_keyword(
+                db,
+                phone,
+                keyword,
+                source_ref=str(form.get("MessageSid") or "") or None,
+            )
             await db.commit()
     # Advanced Opt-Out handles the carrier-facing confirmation. Return valid empty
     # TwiML so the inbound webhook is acknowledged without sending a second reply.
