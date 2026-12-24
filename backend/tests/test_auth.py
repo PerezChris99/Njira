@@ -33,9 +33,12 @@ def test_operator_password_hash_is_salted_and_verifiable():
     assert not verify_password("wrong password", first)
 
 
-def test_operator_passwords_require_twelve_characters():
+def test_operator_passwords_enforce_twelve_character_minimum_and_bcrypt_byte_maximum():
     with pytest.raises(ValueError):
         hash_password("short")
+    with pytest.raises(ValueError):
+        hash_password("a" * 73)
+    assert not verify_password("a" * 73, hash_password("valid password 123"))
 
 
 @pytest.mark.asyncio
