@@ -12,14 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.alert import LoadAlert
-from app.models.consent_event import ConsentEvent
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
 from app.schemas.session import SessionState
 from app.services.call_log_service import update_call
 from app.services.matching_service import PLACE_ALIASES, find_best_load, normalize_place
 from app.services.reservation_service import ReservationSmsConsentError, reserve_load
-from app.services.sms_consent_service import lock_sms_phone
+from app.services.sms_consent_service import lock_sms_phone, record_consent_once
 from app.time_utils import as_utc
 
 logger = logging.getLogger(__name__)
@@ -270,7 +269,8 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
             pickup_date=state.pickup_date.date(),
             expires_at=state.pickup_date + timedelta(days=1),
         ))
-    db.add(ConsentEvent(
+    await record_consent_once(
+        db,
         phone=state.caller_phone,
         purpose="load_alerts",
         action="granted",
@@ -287,7 +287,7 @@ async def _register_alert(db: AsyncSession, state: SessionState) -> bool:
             "capacity_tonnes": state.capacity_tonnes,
             "pickup_date": state.pickup_date.date().isoformat(),
         },
-    ))
+    )
     await db.commit()
     state.alert_registered = True
     state.alert_opt_in_pending = False
