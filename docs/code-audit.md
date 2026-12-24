@@ -1,6 +1,6 @@
 # Njira — code-level audit
 
-**Audit date:** 22 December 2026  
+**Audit date:** 24 December 2026  
 **Audit scope:** repository source, API contracts, data models, Alembic migrations, operator frontend, Docker Compose and existing regression-test coverage.  
 **Audit type:** static/source review with corrective code changes. This is not an executed test report, penetration test, database migration rehearsal, provider certification or production sign-off.
 
@@ -28,7 +28,7 @@ The audit also corrected several correctness risks around duplicate load creatio
 | Consent suppression | Signed STOP/START webhook, persistent opt-out state, alert deactivation, per-recipient locks and append-only consent evidence for voice opt-in, operator-attested shipper consent and inbound keywords |
 | Operator dashboard | Database-backed owner/dispatcher/viewer/auditor roles, operator management, load board, calls, summary metrics, SMS reconciliation, audit and consent review, and privacy request workflow |
 | Application security | JWT authentication, bcrypt password verification, Twilio signature validation, Redis-backed rate limiting, request validation, masked caller phone in read models, CSP/security headers and production configuration guards |
-| Runtime packaging | PostgreSQL, Redis, API, SMS worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
+| Runtime packaging | PostgreSQL, Redis, API, SMS worker, reservation-maintenance worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
 | Database evolution | Alembic migrations through `0009_privacy_requests` |
 
 ## Code-level corrections made during this audit
@@ -60,6 +60,8 @@ The audit also corrected several correctness risks around duplicate load creatio
 - Added consent evidence for voice alert opt-in, shipper load-post assertions and STOP/START keywords; legacy assertions are backfilled with explicit provenance limitations rather than invented wording.
 - Added privacy request intake, owner identity verification, subject export with other-party contacts redacted and guarded erasure after active/disputed freight work is closed. An SMS STOP suppression entry is retained where needed to prevent later unsolicited messages.
 - Added configurable one-shot retention cleanup for old terminal call/SMS logs. The defaults are disabled until the operator applies an approved retention policy. Audit, consent, load and reservation evidence is not purged by this job.
+- Added time-bounded reservation holds, transactional expiry, safe listing re-opening, immutable reservation history and active-only load uniqueness so later drivers can book released listings.
+- Added a continuously running reservation-maintenance worker and an operations-health endpoint/dashboard for uncertain SMS, queue backlog, stale holds, disputes and long-running calls.
 
 ## Important code still missing
 
@@ -68,8 +70,7 @@ These are not deployment tasks. They require additional application design and i
 ### 1. Complete reservation and freight lifecycle
 
 Reservation completion, no-show recording, disputes, resolution and reasoned cancellation now exist. Remaining work:
-- a reservation hold/expiry policy for a driver who reserves but does not proceed;
-- automated dispatch reminders/escalations for stale reservations;
+- automated dispatch reminders/escalations for confirmed reservations that remain stale;
 - a customer-visible shipment progress and proof-of-delivery process;
 - operational dispute SLAs, evidence attachments and escalation ownership.
 
@@ -91,7 +92,7 @@ Messages with a Twilio SID can be reconciled against Twilio. A request whose out
 
 ### 6. Operational observability and administration
 
-The dashboard provides useful basic visibility, but it lacks a complete operational audit trail, alerting/metrics for worker backlog and failure rates, reservation intervention history, consent evidence review, and a guided workflow for all uncertain or exceptional states.
+The dashboard now exposes privacy-safe counters and alerts for uncertain/failed SMS, outbox backlog, stale reservation holds, disputes and long-running calls. Full metrics export, alert delivery to an on-call destination, SLOs, worker heartbeats and reservation intervention history remain.
 
 ### 7. Reproducible frontend delivery and automated UI coverage
 
@@ -120,7 +121,7 @@ No runtime result is claimed by this audit. The following evidence is still requ
 2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0009; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
 3. Run the independent two-session PostgreSQL reservation tests, including competing callers and same-call retries.
 4. Install frontend dependencies and run the production Vite build; add and run browser tests for login, role-gated navigation, load posting, reservation completion/no-show/disputes, operator management, consent review and privacy requests.
-5. Validate `docker compose config` and build all images.
+5. Validate `docker compose config`, apply migration `0010_reservation_hold_expiry` to PostgreSQL and build all images.
 6. Use controlled numbers to verify a real PSTN call, ConversationRelay WSS signature, speech turn handling, reconnect, end callback and driver/shipper SMS delivery.
 7. Verify STOP/START through Twilio Advanced Opt-Out, including provider-side suppression and the application's own outbox/alert state.
 8. Measure Gemini extraction accuracy and latency, including deterministic fallback, against representative driver speech.
@@ -133,4 +134,4 @@ No runtime result is claimed by this audit. The following evidence is still requ
 
 The source is not yet a 100%-verified or commercially complete system. Some of the remaining items are runtime acceptance tests; others are genuine application capabilities and governance controls that have not yet been built. It would be misleading to say that only deployment and live testing remain.
 
-The next engineering milestone is now to validate the expanded operator, consent, privacy, retention and reservation lifecycle code against PostgreSQL and a browser runner, then close the remaining hold-expiry, MFA/SSO, legal-policy and customer-installation tasks before a controlled production acceptance run.
+The next engineering milestone is now to validate the expanded operator, consent, privacy, retention and reservation lifecycle code against PostgreSQL and a browser runner, then close the remaining MFA/SSO, dispatch escalation, proof-of-delivery, legal-policy and customer-installation tasks before a controlled production acceptance run.

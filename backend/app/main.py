@@ -49,7 +49,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Twilio-Signature", "Idempotency-Key"],
 )
 
-from app.routes import auth, calls, dashboard, governance, health, loads, privacy, sms, twilio_callbacks, twiml, ws  # noqa: E402
+from app.routes import auth, calls, dashboard, governance, health, loads, operations, privacy, sms, twilio_callbacks, twiml, ws  # noqa: E402
 
 app.include_router(health.router)
 app.include_router(twiml.router)
@@ -59,6 +59,7 @@ app.include_router(auth.router)
 app.include_router(governance.router)
 app.include_router(privacy.router)
 app.include_router(loads.router)
+app.include_router(operations.router)
 app.include_router(calls.router)
 app.include_router(sms.router)
 app.include_router(dashboard.router)

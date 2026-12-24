@@ -10,11 +10,11 @@
 - Seed controlled demo inventory: `docker compose exec backend python -m scripts.seed_loads`.
 - Dashboard: `http://localhost:5173`; API: `http://localhost:8000`.
 
-The frontend image is a production static build served by Nginx. The Dockerfile expects `frontend/nginx.conf.template`. `VITE_API_BASE_URL` is a frontend build argument and `API_ORIGIN` is the matching runtime Content Security Policy allowlist entry; set both to the hosted API origin for a separately hosted API. The local defaults point to `http://localhost:8000`. CI workflows are intentionally absent. Keep the backend regression suite and release verification in the team's controlled release process. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. Without Twilio credentials, rows remain pending and no messages are sent.
+The frontend image is a production static build served by Nginx. The Dockerfile expects `frontend/nginx.conf.template`. `VITE_API_BASE_URL` is a frontend build argument and `API_ORIGIN` is the matching runtime Content Security Policy allowlist entry; set both to the hosted API origin for a separately hosted API. The local defaults point to `http://localhost:8000`. CI workflows are intentionally absent. Keep the backend regression suite and release verification in the team's controlled release process. The `sms-worker` process polls the durable database outbox, submits messages to Twilio and records provider status callbacks. The `reservation-maintainer` process expires unconfirmed holds and releases eligible listings on the configured interval. Without Twilio credentials, SMS rows remain pending and no messages are sent.
 
 ## Production checklist
 - Run API, PostgreSQL and Redis as managed services or separately managed containers.
-- Run at least one `sms-worker` replica; DB row locks prevent multiple workers from claiming the same row.
+- Run at least one `sms-worker` replica and one `reservation-maintainer` replica. Database row locks and transaction-scoped locks prevent duplicate SMS claims and duplicate hold expiry.
 - Use TLS at the edge; route WebSocket upgrade requests to the API. Keep published service ports private or bound to loopback, and configure `TRUSTED_PROXY_IPS` for the exact proxy peers.
 - Set a long random JWT secret and an admin password hash. Set `APP_ENV=production`.
 - Set `PUBLIC_BASE_URL` to the exact public HTTPS origin; it is used to construct Twilio webhook and WSS signature targets.
@@ -22,7 +22,8 @@ The frontend image is a production static build served by Nginx. The Dockerfile 
 - Keep `TWILIO_VALIDATE_SIGNATURE=true`; set Redis persistence/high availability and PostgreSQL backups.
 - Run Alembic migrations once as a release step; the Compose `migrate` service is a one-shot job and does not run inside API replicas.
 - Use a least-privilege DB user; separate migration credentials from runtime credentials where possible.
-- Monitor health, API errors, webhook response time, pending/failed/uncertain SMS counts, provider callbacks and DB pool saturation.
+- Monitor `/api/operations/health` for uncertain/failed SMS, stale holds, disputes and long-running calls; also monitor API errors, webhook response time, provider callbacks and DB pool saturation.
+- `RESERVATION_HOLD_MINUTES` defaults to 20 and applies to new unconfirmed holds. Set it to the agreed commercial policy; confirmed reservations are never expired by this worker.
 - Configure `CALL_RETENTION_DAYS` and `SMS_RETENTION_DAYS` from the customer's approved retention schedule. They default to `0` (disabled); do not invent a period. Schedule `docker compose exec backend python -m scripts.run_retention` only after the policy is approved. This job purges only old terminal call/SMS logs and writes an audit event; it never purges active calls, uncertain SMS, freight transactions, consent evidence or audit events.
 - Use `/api/privacy/requests` to record privacy requests. Verify identity before using the access export or erasure actions. Erasure is blocked while the subject is attached to open, active or disputed freight work; STOP suppression records may be retained to prevent future unsolicited SMS.
 - Reconcile `uncertain` SMS rows using Twilio's message status before any manual resend. Do not automatically retry an ambiguous timeout because Twilio may already have accepted it.

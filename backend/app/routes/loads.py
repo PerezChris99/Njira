@@ -18,6 +18,7 @@ from app.services.audit_service import record_audit
 from app.services.load_service import cancel_load as cancel_load_record
 from app.services.load_service import create_load, expire_open_loads, list_loads
 from app.services.reservation_lifecycle_service import transition_reservation
+from app.services.reservation_hold_service import expire_stale_reservation_holds
 from app.time_utils import as_utc
 
 router = APIRouter(prefix="/api/loads", tags=["loads"])
@@ -75,6 +76,10 @@ async def confirm_load(
     actor: OperatorPrincipal = Depends(require_dispatcher),
     db: AsyncSession = Depends(get_db),
 ):
+    expired_holds = await expire_stale_reservation_holds(db, load_id=load_id)
+    if expired_holds:
+        raise HTTPException(status_code=409, detail="The reservation hold expired and the listing has been released.")
+
     await db.rollback()
     async with db.begin():
         load = (await db.execute(
@@ -96,7 +101,10 @@ async def confirm_load(
         if load.status == "confirmed" and reservation.status == "confirmed":
             pass  # Idempotent operator replay.
         elif load.status == "reserved" and reservation.status == "reserved":
-            if as_utc(load.pickup_date) <= datetime.now(timezone.utc):
+            now = datetime.now(timezone.utc)
+            if reservation.hold_expires_at is not None and as_utc(reservation.hold_expires_at) <= now:
+                raise HTTPException(status_code=409, detail="The reservation hold has expired; the maintenance worker will release the listing.")
+            if as_utc(load.pickup_date) <= now:
                 raise HTTPException(status_code=409, detail="Pickup time has passed; this reservation cannot be confirmed")
             load.status = "confirmed"
             reservation.status = "confirmed"

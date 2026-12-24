@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  Activity, FileClock, LayoutDashboard, LogOut, MessageSquare,
+  Activity, FileClock, Gauge, LayoutDashboard, LogOut, MessageSquare,
   PackagePlus, ShieldCheck, Truck, Users,
 } from "lucide-react";
 import { useAuthStore } from "../store/useAuthStore";
@@ -11,6 +11,7 @@ const links = [
   { to: "/loads", label: "Load board", icon: Truck },
   { to: "/loads/new", label: "Post a load", icon: PackagePlus, roles: ["owner", "dispatcher"] },
   { to: "/calls", label: "Call activity", icon: Activity },
+  { to: "/operations", label: "Operations health", icon: Gauge, roles: ["owner", "dispatcher", "auditor"] },
   { to: "/sms", label: "SMS outbox", icon: MessageSquare },
   { to: "/operators", label: "Operators", icon: Users, roles: ["owner"] },
   { to: "/governance", label: "Audit & consent", icon: ShieldCheck, roles: ["owner", "auditor"] },
