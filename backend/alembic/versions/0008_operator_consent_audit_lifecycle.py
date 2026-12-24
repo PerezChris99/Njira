@@ -102,6 +102,13 @@ def upgrade():
         CREATE FUNCTION njia_reject_immutable_event_change()
         RETURNS trigger AS $$
         BEGIN
+            IF TG_OP = 'UPDATE'
+               AND TG_TABLE_NAME IN ('audit_events', 'consent_events')
+               AND OLD.actor_operator_id IS NOT NULL
+               AND NEW.actor_operator_id IS NULL
+               AND (to_jsonb(OLD) - 'actor_operator_id') = (to_jsonb(NEW) - 'actor_operator_id') THEN
+                RETURN NEW;
+            END IF;
             RAISE EXCEPTION 'Immutable evidence records cannot be updated or deleted';
         END;
         $$ LANGUAGE plpgsql
