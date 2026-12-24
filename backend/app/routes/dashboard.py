@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.load_service import expire_open_loads
-from app.auth import OperatorPrincipal, require_operator
+from app.auth import require_operator
 from app.db import get_db
 from app.models.call import Call
 from app.models.load import Load
