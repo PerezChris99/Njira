@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://njira:njira@localhost:5432/njira"
     redis_url: str = "redis://localhost:6379/0"
     redis_session_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    call_retention_days: int = Field(default=0, ge=0, le=3650)
+    sms_retention_days: int = Field(default=0, ge=0, le=3650)
     database_pool_size: int = Field(default=10, ge=1, le=100)
     database_max_overflow: int = Field(default=10, ge=0, le=100)
 
