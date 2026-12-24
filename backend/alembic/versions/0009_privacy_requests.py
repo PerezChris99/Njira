@@ -42,6 +42,10 @@ def upgrade():
             name="ck_privacy_requests_channel",
         ),
     )
+    # Let SQLAlchemy/Pydantic defaults provide these values consistently.
+    op.alter_column("privacy_requests", "status", server_default=None)
+    op.alter_column("privacy_requests", "suppression_record_retained", server_default=None)
+
     op.create_index(
         "ix_privacy_requests_status_created",
         "privacy_requests",
