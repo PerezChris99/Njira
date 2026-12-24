@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
+from app.models.consent_event import ConsentEvent
 from app.models.load import Load
 from app.models.reservation import Reservation
 from app.models.sms import SmsLog
@@ -46,6 +47,14 @@ async def test_load_posting_is_idempotent_for_same_key_and_payload(db_session):
     count = (await db_session.execute(select(func.count()).select_from(Load))).scalar_one()
     assert replay.id == first.id
     assert count == 1
+    consent_count = (await db_session.execute(
+        select(func.count()).select_from(ConsentEvent).where(
+            ConsentEvent.source_ref == first.id,
+            ConsentEvent.purpose == "transactional_sms",
+            ConsentEvent.action == "granted",
+        )
+    )).scalar_one()
+    assert consent_count == 1
 
 
 @pytest.mark.asyncio
