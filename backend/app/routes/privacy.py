@@ -168,8 +168,16 @@ async def export_subject_data(
             raise HTTPException(status_code=404, detail="Privacy request not found.")
         if row.request_type != "access" or not row.subject_phone:
             raise HTTPException(status_code=409, detail="This request is not an open access request.")
-        if row.identity_verified_at is None:
-            raise HTTPException(status_code=409, detail="Verify the requester's identity before exporting data.")
+        if (
+            row.identity_verified_at is None
+            or row.identity_verification_method is None
+            or row.identity_verification_reference is None
+            or row.identity_verified_by_operator_id is None
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Record the identity verification method and evidence before exporting data.",
+            )
         if row.status in {"fulfilled", "rejected"}:
             raise HTTPException(status_code=409, detail="This privacy request is already closed.")
 
