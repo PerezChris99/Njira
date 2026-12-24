@@ -59,12 +59,14 @@ def create_access_token(
     subject: str,
     role: str = "owner",
     operator_id: str | None = None,
+    token_version: int = 0,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": subject,
         "role": role,
         "oid": operator_id,
+        "ver": token_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.jwt_access_token_minutes),
     }
@@ -84,14 +86,24 @@ async def get_current_operator(
             algorithms=[settings.jwt_algorithm],
         )
         operator_id = payload.get("oid")
+        token_version = payload.get("ver")
         subject = payload.get("sub")
-        if not isinstance(operator_id, str) or not isinstance(subject, str):
+        if (
+            not isinstance(operator_id, str)
+            or not isinstance(subject, str)
+            or not isinstance(token_version, int)
+        ):
             raise ValueError("Token is not bound to an operator account")
     except (jwt.InvalidTokenError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from None
 
     operator = await db.get(Operator, operator_id)
-    if operator is None or not operator.is_active or operator.email != subject:
+    if (
+        operator is None
+        or not operator.is_active
+        or operator.email != subject
+        or operator.token_version != token_version
+    ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Operator account is inactive or unavailable")
     return OperatorPrincipal(
         id=operator.id,
