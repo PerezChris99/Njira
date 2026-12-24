@@ -10,6 +10,7 @@ from app.models.audit_event import AuditEvent
 from app.models.load import Load
 from app.models.operator import Operator
 from app.models.reservation import Reservation
+from app.models.sms import SmsLog
 from app.services.reservation_lifecycle_service import transition_reservation
 
 
