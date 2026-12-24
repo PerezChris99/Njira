@@ -48,6 +48,9 @@ export default function DashboardPage() {
     {name:"Reserved",value:summary?.loads_reserved || 0},
     {name:"Confirmed",value:summary?.loads_confirmed || 0},
     {name:"Expired",value:summary?.loads_expired || 0},
+    {name:"Completed",value:summary?.loads_completed || 0},
+    {name:"No-show",value:summary?.loads_no_show || 0},
+    {name:"Disputed",value:summary?.loads_disputed || 0},
   ];
 
   return (
