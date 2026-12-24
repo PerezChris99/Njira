@@ -26,6 +26,21 @@ class PrivacyRequestCreate(BaseModel):
         return value.strip() or None if value is not None else None
 
 
+class PrivacyIdentityVerificationRequest(BaseModel):
+    verification_method: Literal[
+        "government_id", "verified_callback", "in_person", "known_contact", "other"
+    ]
+    evidence_reference: str = Field(min_length=3, max_length=128)
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def clean_reference(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 3:
+            raise ValueError("Evidence reference must contain at least three characters.")
+        return value
+
+
 class PrivacyRequestUpdate(BaseModel):
     status: Literal["in_review", "fulfilled", "rejected"]
     decision_notes: str = Field(min_length=5, max_length=2000)
@@ -50,6 +65,9 @@ class PrivacyRequestRead(BaseModel):
     decision_notes: str | None
     received_by_operator_id: str | None
     identity_verified_at: datetime | None
+    identity_verification_method: str | None
+    identity_verification_reference: str | None
+    identity_verified_by_operator_id: str | None
     completed_at: datetime | None
     suppression_record_retained: bool
     created_at: datetime
