@@ -75,6 +75,12 @@ async def _lock_operator_governance(db: AsyncSession) -> None:
         )
 
 
+async def _assert_current_owner(db: AsyncSession, actor: OperatorPrincipal) -> None:
+    current = await db.get(Operator, actor.id)
+    if current is None or not current.is_active or current.role != "owner":
+        raise HTTPException(status_code=403, detail="Owner permission is no longer active.")
+
+
 @operator_router.get("", response_model=list[OperatorRead], dependencies=[Depends(require_owner)])
 async def list_operators(db: AsyncSession = Depends(get_db)):
     return (await db.execute(
@@ -93,6 +99,7 @@ async def create_operator(
     await db.rollback()
     async with db.begin():
         await _lock_operator_governance(db)
+        await _assert_current_owner(db, actor)
         existing = (await db.execute(
             select(Operator.id).where(Operator.email == email)
         )).scalar_one_or_none()
@@ -133,6 +140,7 @@ async def update_operator(
         # Lock before reading the owner count. Requests that passed their auth
         # dependency concurrently are still serialized against committed state.
         await _lock_operator_governance(db)
+        await _assert_current_owner(db, actor)
         target = (await db.execute(
             select(Operator).where(Operator.id == operator_id).with_for_update()
         )).scalar_one_or_none()
