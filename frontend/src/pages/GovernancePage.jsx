@@ -181,7 +181,8 @@ export default function GovernancePage() {
                       {isOwner && !item.identity_verified_at && item.status!=="fulfilled" && item.status!=="rejected" && <button type="button" onClick={()=>verify(item)} className="button-secondary !px-2.5 !py-2 text-xs">Verify identity</button>}
                       {["owner","auditor"].includes(operator?.role) && item.request_type==="access" && item.identity_verified_at && item.status!=="fulfilled" && item.status!=="rejected" && <button type="button" onClick={()=>exportData(item)} className="button-secondary !px-2.5 !py-2 text-xs"><Download size={13}/> Export</button>}
                       {isOwner && item.request_type==="erasure" && item.identity_verified_at && item.status!=="fulfilled" && item.status!=="rejected" && <button type="button" onClick={()=>eraseData(item)} className="button-secondary !px-2.5 !py-2 text-xs">Process erasure</button>}
-                      {isOwner && !["fulfilled","rejected"].includes(item.status) && !["access","erasure"].includes(item.request_type) && <button type="button" onClick={()=>closeRequest(item,"rejected")} className="button-secondary !px-2.5 !py-2 text-xs">Reject / close</button>}
+                      {isOwner && item.identity_verified_at && ["correction","objection"].includes(item.request_type) && !["fulfilled","rejected"].includes(item.status) && <button type="button" onClick={()=>closeRequest(item,"fulfilled")} className="button-secondary !px-2.5 !py-2 text-xs">Mark fulfilled</button>}
+                      {isOwner && !["fulfilled","rejected"].includes(item.status) && <button type="button" onClick={()=>closeRequest(item,"rejected")} className="button-secondary !px-2.5 !py-2 text-xs">Reject / close</button>}
                     </div>
                   </article>
                 ))}
