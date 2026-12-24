@@ -3,14 +3,13 @@ from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from app.auth import OperatorPrincipal
 from app.models.audit_event import AuditEvent
-from app.models.sms import SmsLog
 from app.models.load import Load
 from app.models.operator import Operator
 from app.models.reservation import Reservation
-from app.models.sms import SmsLog
 from app.services.reservation_lifecycle_service import transition_reservation
 
 
@@ -67,12 +66,12 @@ async def test_complete_confirmed_reservation_is_atomic_and_audited(db_session):
     await db_session.refresh(load)
     await db_session.refresh(reservation)
     messages = (await db_session.execute(
-        __import__("sqlalchemy").select(SmsLog).where(
+        select(SmsLog).where(
             SmsLog.idempotency_key.like(f"reservation-complete:{reservation.id}:%")
         )
     )).scalars().all()
     audit = (await db_session.execute(
-        __import__("sqlalchemy").select(AuditEvent).where(
+        select(AuditEvent).where(
             AuditEvent.action == "reservation.complete",
             AuditEvent.entity_id == reservation.id,
         )
