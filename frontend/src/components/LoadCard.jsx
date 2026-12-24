@@ -159,6 +159,11 @@ export default function LoadCard({ load, onUpdated, canDispatch = false }) {
           {busy === "cancel" ? "Cancelling…" : "Cancel load"}
         </button>
       )}
+      {canDispatch && ["completed", "no_show", "cancelled"].includes(currentLoad.status) && (
+        <button type="button" onClick={openDispute} disabled={Boolean(busy)} className="button-secondary mt-4 w-full justify-center disabled:opacity-60">
+          {busy === "dispute" ? "Opening…" : "Open dispute"}
+        </button>
+      )}
       {canDispatch && currentLoad.status === "disputed" && (
         <button type="button" onClick={resolveDispute} disabled={Boolean(busy)} className="button-primary mt-4 w-full justify-center disabled:opacity-60">
           {busy === "resolve" ? "Resolving…" : "Resolve dispute"}
