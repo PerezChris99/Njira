@@ -176,6 +176,12 @@ async def anonymize_subject(
         if privacy_row is None or privacy_row.status not in {"received", "in_review"} or privacy_row.subject_phone != phone:
             raise HTTPException(status_code=409, detail="Privacy request changed; refresh before proceeding.")
 
+        active_call = (await db.execute(
+            select(Call.id).where(
+                Call.caller_phone == phone,
+                Call.outcome == "in_progress",
+            ).limit(1)
+        )).scalar_one_or_none()
         active_shipper_load = (await db.execute(
             select(Load.id).where(
                 Load.shipper_phone == phone,
@@ -194,10 +200,10 @@ async def anonymize_subject(
             )
             .limit(1)
         )).scalar_one_or_none()
-        if active_shipper_load or active_driver_reservation:
+        if active_call or active_shipper_load or active_driver_reservation:
             raise HTTPException(
                 status_code=409,
-                detail="Erasure is blocked while this person is attached to an open, active or disputed freight transaction.",
+                detail="Erasure is blocked while this person has an active call or is attached to open, active or disputed freight work.",
             )
 
         suppression_exists = await db.get(SmsOptOut, phone) is not None
