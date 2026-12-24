@@ -10,6 +10,10 @@ class PrivacyRequest(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "privacy_requests"
     __table_args__ = (
         CheckConstraint(
+            "channel IN ('web','voice','sms','operator','email')",
+            name="ck_privacy_requests_channel",
+        ),
+        CheckConstraint(
             "request_type IN ('access','erasure','correction','objection')",
             name="ck_privacy_requests_type",
         ),
@@ -33,3 +37,6 @@ class PrivacyRequest(IdMixin, CreatedAtMixin, Base):
     identity_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suppression_record_retained: Mapped[bool] = mapped_column(default=False, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
