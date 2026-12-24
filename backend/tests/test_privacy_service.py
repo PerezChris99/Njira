@@ -81,6 +81,7 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
         shipper_name="Subject Shipper", shipper_sms_consent=True,
         notes=f"Please call {SUBJECT}", status="completed",
     )
+    db_session.add(load)
     await db_session.flush()
     reservation = Reservation(
         load_id=load.id,
