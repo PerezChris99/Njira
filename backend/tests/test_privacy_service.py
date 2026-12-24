@@ -50,7 +50,7 @@ async def test_access_export_redacts_other_parties_contact_data(db_session):
         caller_phone=SUBJECT,
         origin="gulu", destination="kampala", capacity_tonnes=12,
         outcome="completed",
-        transcript_summary=f"Asked to call {OTHER_PARTY} about the delivery.",
+        transcript_summary=f"Asked to call {OTHER_PARTY} or 0700 000 020 about the delivery.",
     )
     sms = SmsLog(
         to_phone=SUBJECT,
@@ -85,6 +85,7 @@ async def test_access_export_redacts_other_parties_contact_data(db_session):
     assert export["driver_reservations"][0]["id"] == shipper_reservation.id
     assert len(export["calls"]) == 1
     assert OTHER_PARTY not in export["calls"][0]["transcript_summary"]
+    assert "0700 000 020" not in export["calls"][0]["transcript_summary"]
     assert OTHER_PARTY not in export["sms_messages"][0]["body"]
     assert "shipper_phone" not in export["load_listings"][0]
 
