@@ -128,6 +128,7 @@ async def create_load(
         )
     if payload.shipper_sms_consent:
         db.add(ConsentEvent(
+            actor_operator_id=actor.id if actor else None,
             phone=load.shipper_phone,
             purpose="transactional_sms",
             action="granted",
