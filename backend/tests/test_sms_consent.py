@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.alert import LoadAlert
+from app.models.consent_event import ConsentEvent
 from app.models.sms import SmsLog
 from app.models.sms_opt_out import SmsOptOut
 from app.services.sms_consent_service import apply_sms_keyword
@@ -47,6 +48,13 @@ async def test_stop_suppresses_future_sms_and_deactivates_alerts(db_session):
     assert alert.active is False
     opt_out = await db_session.get(SmsOptOut, phone)
     assert opt_out is not None
+    revocations = (await db_session.execute(
+        select(ConsentEvent).where(
+            ConsentEvent.phone == phone,
+            ConsentEvent.action == "revoked",
+        )
+    )).scalars().all()
+    assert {row.purpose for row in revocations} == {"transactional_sms", "load_alerts"}
     messages = (await db_session.execute(select(SmsLog).where(SmsLog.to_phone == phone))).scalars().all()
     statuses = {row.idempotency_key: row.status for row in messages}
     assert statuses["load-alert:one"] == "cancelled"
@@ -84,6 +92,15 @@ async def test_start_clears_global_opt_out_but_does_not_reactivate_alerts(db_ses
     await db_session.commit()
 
     assert await db_session.get(SmsOptOut, phone) is None
+    restored = (await db_session.execute(
+        select(ConsentEvent).where(
+            ConsentEvent.phone == phone,
+            ConsentEvent.action == "granted",
+            ConsentEvent.channel == "sms",
+        )
+    )).scalars().all()
+    assert len(restored) == 1
+    assert restored[0].purpose == "transactional_sms"
     alert = (await db_session.execute(select(LoadAlert).where(LoadAlert.phone == phone))).scalar_one()
     assert alert.active is False
     allowed = await enqueue_sms(db_session, phone, "future message", "after-start")
