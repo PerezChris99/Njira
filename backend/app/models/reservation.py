@@ -11,7 +11,10 @@ class Reservation(IdMixin, Base):
     __table_args__ = (
         UniqueConstraint("load_id", name="uq_reservations_load_id"),
         UniqueConstraint("call_sid", "load_id", name="uq_reservations_call_load"),
-        CheckConstraint("status IN ('reserved','confirmed','cancelled')", name="ck_reservations_status"),
+        CheckConstraint(
+            "status IN ('reserved','confirmed','cancelled','completed','no_show','disputed')",
+            name="ck_reservations_status",
+        ),
     )
 
     load_id: Mapped[str] = mapped_column(
@@ -21,4 +24,13 @@ class Reservation(IdMixin, Base):
     driver_phone: Mapped[str] = mapped_column(String(20), nullable=False)
     reserved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    no_show_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    disputed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500))
+    no_show_reason: Mapped[str | None] = mapped_column(String(500))
+    dispute_reason: Mapped[str | None] = mapped_column(String(1000))
+    resolution: Mapped[str | None] = mapped_column(String(1000))
     status: Mapped[str] = mapped_column(String(20), default="reserved", nullable=False)
