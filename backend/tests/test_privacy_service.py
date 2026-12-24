@@ -135,9 +135,7 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
 
     await db_session.refresh(load)
     await db_session.refresh(reservation)
-    await db_session.refresh(call)
     await db_session.refresh(sms)
-    await db_session.refresh(alert)
     await db_session.refresh(consent)
     await db_session.refresh(privacy_request)
 
@@ -146,11 +144,11 @@ async def test_erasure_redacts_closed_records_and_preserves_stop_suppression(db_
     assert load.shipper_phone == REDACTED_PHONE
     assert load.shipper_name is None and load.notes is None
     assert reservation.driver_phone == REDACTED_PHONE
-    assert call.caller_phone == REDACTED_PHONE and call.transcript_summary is None
+    assert await db_session.get(Call, call.id) is None
     assert sms.to_phone == REDACTED_PHONE
     assert sms.body.startswith("[REDACTED")
     assert sms.status == "cancelled"
-    assert alert.phone == REDACTED_PHONE and alert.active is False
+    assert await db_session.get(LoadAlert, alert.id) is None
     assert consent.phone == REDACTED_CONSENT_PHONE
     assert privacy_request.subject_phone is None
     assert privacy_request.suppression_record_retained is True
