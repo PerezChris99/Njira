@@ -227,11 +227,10 @@ async def anonymize_subject(
             )
         )).rowcount or 0, 0)
 
+        # Voice-call details and alert preferences are not freight transaction
+        # evidence. Delete them after verifying no active call is running.
         counts["calls"] = max((await db.execute(
-            update(Call).where(Call.caller_phone == phone).values(
-                caller_phone=REDACTED_PHONE,
-                transcript_summary=None,
-            )
+            delete(Call).where(Call.caller_phone == phone)
         )).rowcount or 0, 0)
 
         counts["sms_messages"] = max((await db.execute(
@@ -251,10 +250,7 @@ async def anonymize_subject(
         )).rowcount or 0, 0)
 
         counts["load_alerts"] = max((await db.execute(
-            update(LoadAlert).where(LoadAlert.phone == phone).values(
-                phone=REDACTED_PHONE,
-                active=False,
-            )
+            delete(LoadAlert).where(LoadAlert.phone == phone)
         )).rowcount or 0, 0)
 
         counts["consent_events"] = max((await db.execute(
@@ -264,6 +260,7 @@ async def anonymize_subject(
         )).rowcount or 0, 0)
 
         privacy_row.subject_phone = None
+        privacy_row.requester_notes = "Redacted after verified data erasure."
         privacy_row.status = "fulfilled"
         privacy_row.completed_at = datetime.now(timezone.utc)
         privacy_row.suppression_record_retained = suppression_exists
