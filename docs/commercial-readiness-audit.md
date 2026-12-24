@@ -7,9 +7,9 @@ This document is the product/commercial summary. The linked code audit is the au
 
 ## Current position
 
-Njira is a hackathon prototype with a substantial single-operator core workflow: a driver calls, provides a route/capacity/pickup date, receives a database-backed offer, explicitly confirms a reservation, and triggers transactional SMS notifications to the driver and shipper. An operator can manage listings and reservation actions from the dashboard.
+Njira is a hackathon prototype with a substantial single-operator core workflow: a driver calls, provides a route/capacity/pickup date, receives a database-backed offer, explicitly confirms a reservation, and triggers transactional SMS notifications to the driver and shipper. Operators can manage listings, reservation close-out and disputes; owners provision role-based staff accounts and review immutable audit/consent evidence. Verified privacy requests and configurable retention are also implemented.
 
-**Current classification: hackathon prototype / controlled demonstration candidate.** It is not a production-verified release and should not be represented as a fully commercial, multi-operator freight platform.
+**Current classification: advanced single-installation pilot candidate, pending full validation.** It is not a production-verified release and should not be represented as 100% ready.
 
 ## What is implemented
 
@@ -20,17 +20,21 @@ Njira is a hackathon prototype with a substantial single-operator core workflow:
 - Idempotent load posting and SMS outbox creation.
 - Driver alert opt-in, STOP/START suppression and worker preflight checks.
 - Provider delivery callbacks, monotonic message states and SID-based Twilio reconciliation.
-- Load confirmation/cancellation and an expired listing state.
-- Authenticated single-operator React dashboard.
+- Load confirmation/cancellation/expiry plus completed, no-show, dispute and dispute-resolution states.
+- Database-backed operator accounts with owner/dispatcher/viewer/auditor role checks and owner account management.
+- Append-only audit and consent evidence, including transparent legacy backfill.
+- Verified privacy request intake, access export, guarded erasure and STOP suppression retention.
+- Configurable retention cleanup for terminal call/SMS logs.
+- Role-aware operator React dashboard with audit/consent and privacy case-management screens.
 - Docker Compose runtime services and one-shot database migration service.
 
 ## What is not yet commercially complete
 
-1. **Reservation operations:** no automatic reservation-hold timeout, completed/delivered state, no-show or dispute workflow.
-2. **Consent evidence:** shipper consent is a boolean; there is no immutable consent ledger with exact wording/version, timestamp, channel and provenance.
-3. **Identity and permissions:** one configured admin identity only; no employee accounts, RBAC, MFA or operator audit trail.
-4. **Privacy lifecycle:** no implemented retention/deletion/export workflows or complete market-reviewed legal identity and policy content.
-5. **Exceptional SMS handling:** an uncertain message with a provider SID can be reconciled; an ambiguous message with no SID needs a manual provider investigation. No blind resend is provided.
+1. **Reservation operations:** no automatic reservation-hold timeout, dispatch SLA/escalation, proof-of-delivery or customer-visible shipment progress.
+2. **Consent evidence:** new grants/withdrawals are ledgered; legacy evidence lacks original wording/provenance, and shipper permission remains an operator attestation rather than direct shipper capture.
+3. **Identity and permissions:** role-based accounts and audit trail exist; MFA, SSO and formal access-review workflows remain.
+4. **Privacy lifecycle:** verified export and guarded erasure exist; legal holds, provider-side deletion, market-reviewed legal identity/policies and customer-approved retention schedules remain.
+5. **Exceptional SMS handling:** an uncertain message without a provider SID requires manual provider investigation. No blind resend is provided.
 6. **Customer operations:** no finished customer provisioning, licensing, upgrade or rollback process for separate installations.
 7. **Evidence:** backend tests, frontend build, Docker builds, migrations, real telephony, provider behavior and load performance still need to be executed and recorded.
 
@@ -44,6 +48,8 @@ Before real customer data or production traffic:
 - Prove competing reservations and same-call replay behavior using independent PostgreSQL sessions.
 - Verify Twilio PSTN/WSS, callback signatures, reconnect handling, SMS delivery, STOP/START and provider reconciliation with controlled numbers.
 - Measure Gemini extraction quality/latency and concurrent call performance in staging.
-- Establish TLS, secrets management, backups/restore, monitoring, incident response, privacy retention and legal approvals.
+- Establish TLS, secrets management, backups/restore, monitoring, incident response, a customer-approved retention schedule and market-specific legal approvals.
+- Validate migration 0008/0009 against a representative existing database and verify immutable audit/consent trigger behavior.
+- Exercise operator role changes, disabled-account revocation, privacy export, erasure blocking for active loads and the retained STOP-suppression exception.
 
 No test, deployment or provider success is claimed by source inspection alone. See [the full code audit](code-audit.md) for implementation details and the exact remaining engineering work.
