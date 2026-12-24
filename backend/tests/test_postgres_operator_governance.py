@@ -72,7 +72,7 @@ async def test_concurrent_owner_demotions_cannot_remove_every_active_owner():
             demote(actors[1], first.id),
         )
         assert outcomes.count("updated") == 1
-        assert outcomes.count(409) == 1
+        assert outcomes.count(403) == 1
 
         async with factory() as verify:
             active_owners = await verify.scalar(
