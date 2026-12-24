@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import OperatorPrincipal
 from app.models.audit_event import AuditEvent
+from app.middleware.client_ip import get_client_address
 
 
 async def record_audit(
@@ -19,7 +20,7 @@ async def record_audit(
     remote_ip = None
     request_id = None
     if request is not None:
-        remote_ip = request.client.host if request.client else None
+        remote_ip = get_client_address(request)
         request_id = request.headers.get("x-request-id")
         if request_id and len(request_id) > 128:
             request_id = None
