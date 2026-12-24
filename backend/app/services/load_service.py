@@ -199,7 +199,12 @@ async def cancel_load(
 
         reservation_preview = (await db.execute(
             select(Reservation.driver_phone, Reservation.status)
-            .where(Reservation.load_id == load_id)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed", "disputed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
         )).one_or_none()
 
         recipients = {preview.shipper_phone}
@@ -217,7 +222,14 @@ async def cancel_load(
             raise HTTPException(status_code=409, detail="The load contact changed; refresh and retry.")
 
         reservation = (await db.execute(
-            select(Reservation).where(Reservation.load_id == load_id).with_for_update()
+            select(Reservation)
+            .where(
+                Reservation.load_id == load_id,
+                Reservation.status.in_(["reserved", "confirmed", "disputed"]),
+            )
+            .order_by(Reservation.reserved_at.desc())
+            .limit(1)
+            .with_for_update()
         )).scalar_one_or_none()
         if (
             (reservation is None) != (reservation_preview is None)
