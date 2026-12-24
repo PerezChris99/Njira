@@ -13,6 +13,8 @@ import PrivacyPage from "./pages/PrivacyPage";
 import TermsPage from "./pages/TermsPage";
 import CookiesPage from "./pages/CookiesPage";
 import ContactPage from "./pages/ContactPage";
+import OperatorsPage from "./pages/OperatorsPage";
+import GovernancePage from "./pages/GovernancePage";
 
 function HomeRedirect() {
   const token = useAuthStore((state) => state.token);
@@ -40,9 +42,11 @@ export default function App() {
       <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/loads" element={<LoadBoardPage />} />
-        <Route path="/loads/new" element={<PostLoadPage />} />
+        <Route path="/loads/new" element={<ProtectedRoute roles={["owner", "dispatcher"]}><PostLoadPage /></ProtectedRoute>} />
         <Route path="/calls" element={<CallLogPage />} />
         <Route path="/sms" element={<SmsOutboxPage />} />
+        <Route path="/operators" element={<ProtectedRoute roles={["owner"]}><OperatorsPage /></ProtectedRoute>} />
+        <Route path="/governance" element={<ProtectedRoute roles={["owner", "auditor"]}><GovernancePage /></ProtectedRoute>} />
       </Route>
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
