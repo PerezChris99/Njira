@@ -8,7 +8,10 @@ from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
 
 class AuditEvent(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_entity", "entity_type", "entity_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_audit_events_entity", "entity_type", "entity_id", "created_at"),
+        Index("ix_audit_events_actor_time", "actor_email", "created_at"),
+    )
 
     actor_operator_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("operators.id", ondelete="SET NULL")
