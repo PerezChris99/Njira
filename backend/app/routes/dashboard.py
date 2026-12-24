@@ -26,6 +26,9 @@ async def dashboard_summary(db: AsyncSession = Depends(get_db)):
     confirmed_loads = await _count(db, Load, Load.status == "confirmed")
     cancelled_loads = await _count(db, Load, Load.status == "cancelled")
     expired_loads = await _count(db, Load, Load.status == "expired")
+    completed_loads = await _count(db, Load, Load.status == "completed")
+    no_show_loads = await _count(db, Load, Load.status == "no_show")
+    disputed_loads = await _count(db, Load, Load.status == "disputed")
     total_calls = await _count(db, Call)
     reservations = await _count(db, Reservation)
     matched = await _count(db, Call, Call.outcome.in_(["matched", "reserved"]))
@@ -39,6 +42,9 @@ async def dashboard_summary(db: AsyncSession = Depends(get_db)):
         "loads_confirmed":confirmed_loads,
         "loads_cancelled":cancelled_loads,
         "loads_expired":expired_loads,
+        "loads_completed":completed_loads,
+        "loads_no_show":no_show_loads,
+        "loads_disputed":disputed_loads,
         "calls_total":total_calls,
         "reservations_total":reservations,
         "match_rate":round((matched / total_calls) * 100, 1) if total_calls else 0,
