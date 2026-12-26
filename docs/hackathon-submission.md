@@ -3,6 +3,21 @@
 **Prepared:** 26 December 2026  
 **Selected track:** Track 1 — The Voice AI Agent
 
+## Submission requirement status
+
+**Last checked:** 26 December 2026  
+**Repository:** public, default branch `main`
+
+| Requirement | Current status | Evidence / remaining action |
+|---|---|---|
+| Working voice agent | **Implementation present; live verification pending** | Twilio Voice, ConversationRelay, signed WSS handling and the booking workflow are in source. A real PSTN call and SMS delivery still need to be demonstrated. |
+| Written project description | **Draft prepared** | Use the description above; it has not yet been pasted into the authenticated Devpost form. |
+| Public GitHub repository | **Complete** | [Public repository](https://github.com/PerezChris99/Njira), with `main` as the default branch. |
+| Open-source license visible on repository page | **Complete** | GitHub detects MIT (`SPDX: MIT`) from the root `LICENSE` file. |
+| Public YouTube demo under 3 minutes | **Not recorded** | Record the real phone workflow and publish the video publicly on YouTube. Keep it under 3 minutes. |
+| Phone number or hosted trigger for judges | **Not configured** | Provision a reachable HTTPS/WSS environment and a working phone number or outbound-call trigger. Add safe judge instructions and credentials in Devpost. |
+| Optional architecture write-up | **Available** | See [architecture](architecture.md), [Twilio setup](twilio-setup.md) and [deployment](deployment.md). |
+
 ## Project description draft
 
 **Njira turns a driver's empty return journey into a freight-search conversation over an ordinary phone call.**
@@ -23,12 +38,30 @@ Njira is focused on selected towns and routes in Uganda, Kenya, Rwanda and Tanza
 | Use an eligible Twilio voice stack | The project uses ConversationRelay, one of the explicitly supported options. | **Aligned.** |
 | Agent performs real work | It searches database-backed freight listings and asks for explicit booking confirmation; it is not just a character or open-ended chatbot. | **Aligned with Track 1.** |
 | Written project description | Draft above; the README provides matching technical detail. | **Prepared; paste/reconcile in Devpost.** |
-| Public source repository | The repository is currently private. The default branch is main. | **Blocking.** Make it public only after the release branch is reviewed and a Git-history secret scan is completed. |
-| Open-source license visible at repository root | The complete MIT LICENSE text is now on the release branch. The default branch still has the previous incomplete copy, and GitHub currently reports NOASSERTION. | **Pending PR merge and GitHub re-detection.** |
+| Public source repository | The repository is public and `main` is the default branch. | **Complete.** [Open the public repository](https://github.com/PerezChris99/Njira). |
+| Open-source license visible at repository root | GitHub now detects the root license as MIT (`SPDX: MIT`) on the default branch. | **Complete.** The full MIT license is present at the repository root. |
 | Public demo video under 3 minutes | docs/demo-script.md outlines a roughly 2:40 cut, with the live call in the first 12 seconds. No public YouTube recording is currently linked. | **Blocking.** Record and publish the real call; add its public YouTube URL to Devpost. |
 | Judge testing access | No public hosted trigger, judge phone number, or test dashboard URL/credentials are configured in the checked-in environment template. | **Blocking.** Provision a reachable HTTPS/WSS deployment and a phone number or hosted outbound-call trigger. Provide safe test credentials separately in Devpost if the dashboard requires login. |
 | Optional architecture write-up | docs/architecture.md, docs/twilio-setup.md and docs/deployment.md describe the stack and data flow. | **Prepared.** |
 
+## Repository verification status
+
+**Checked against `main` at a81493b54349458a6963f23e6fb4cdf2a8167f85.**
+
+| Check | Result | Evidence |
+|---|---|---|
+| Repository visibility | **PASS** | GitHub reports `visibility: public`. |
+| Root license detection | **PASS** | GitHub reports `MIT License`, `SPDX: MIT`. |
+| Alembic revision graph (static source check) | **PASS** | 12 migration files; no duplicate revision identifiers, no missing parent revisions, one head at `0012_operator_token_version`. This is a source-graph check, not an executed Alembic upgrade. |
+| GitHub Actions / commit checks | **NOT CONFIGURED** | No CI workflow or check-runs are present on this commit. Workflows have been intentionally kept out of the repository. |
+| Backend pytest and Ruff | **NOT RUN** | The execution environment could not clone GitHub (DNS resolution failed), and there is no configured repository runner. |
+| Frontend production build | **NOT RUN** | Requires a clean repository checkout and npm dependency installation. |
+| Docker Compose validation and image builds | **NOT RUN** | Requires Docker and the full checkout. |
+| PostgreSQL migration rehearsal and concurrency tests | **NOT RUN** | Requires a PostgreSQL test instance. |
+| Live Twilio call, WebSocket, SMS and STOP/START tests | **NOT RUN** | Requires provisioned Twilio credentials, a public HTTPS/WSS deployment and controlled phone numbers. |
+
+A missing result is not a passing result. The source-level migration graph check is green, but no full test/build run is claimed. The following acceptance work is still required before describing the agent as judge-ready: run the backend suite and lint, build the frontend, validate Compose and PostgreSQL migrations, and complete an external end-to-end call with SMS delivery.
+  
 ## Demo acceptance checklist
 
 - [ ] Use a real, reachable Twilio number or a hosted outbound-call trigger that judges can use without payment or special access.
