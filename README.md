@@ -88,11 +88,11 @@ The local dashboard and API can start without live Twilio or Gemini credentials.
 
 ## Demo
 
-A complete demonstration covers a driver call, route/capacity/date capture, a database-backed offer, explicit booking confirmation, driver/shipper SMS notifications and the operator dashboard. The demo script contains the suggested sequence. Use controlled phone numbers and test listings; never display credentials or real customer contact details.
+The demo script outlines a sub-three-minute demonstration: a live driver call, route/capacity/date capture, a database-backed offer, explicit booking confirmation, SMS notifications and the operator dashboard. The recording and public test access still need to be prepared. Use controlled phone numbers and test listings; never display credentials or real customer contact details.
 
 ## Scope and current status
 
-**Current classification: advanced single-installation pilot candidate, pending full validation.** The code includes operator roles, reservation close-out and automatic hold expiry, audit and consent evidence, verified privacy-request handling, configurable call/SMS retention and operational health alerts. It is a stronger foundation than the original single-operator prototype, but it is not a 100%-verified production release.
+**Current classification: hackathon prototype / controlled-demonstration candidate, pending full validation.** The code includes operator roles, reservation close-out and automatic hold expiry, audit and consent evidence, verified privacy-request handling, configurable call/SMS retention and operational health alerts. It is a stronger foundation than the original single-operator prototype, but it is not a 100%-verified production release.
 
 Njira is designed to be deployed as a separate installation for each customer; it is not a shared multi-tenant SaaS service. Enterprise SSO, automated dispatch escalation, proof of delivery, customer provisioning/licensing, browser regression coverage, performance benchmarks and final legal/compliance review remain open. See the code-level audit and commercial-readiness assessment for the full list and acceptance gates.
 
@@ -120,6 +120,7 @@ Do not use it with confidential or regulated customer workloads until the remain
 - [Load testing](docs/load-test.md) — staging load-test approach
 - [Code-level audit](docs/code-audit.md) — source review, remaining code gaps and validation gates
 - [Commercial-readiness audit](docs/commercial-readiness-audit.md) — product readiness and commercial limitations
+- [Hackathon submission notes](docs/hackathon-submission.md) — Track 1 fit, Devpost description draft and submission acceptance checklist
 
 ## License
 
