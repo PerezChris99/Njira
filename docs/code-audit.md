@@ -29,7 +29,7 @@ The audit also corrected several correctness risks around duplicate load creatio
 | Operator dashboard | Database-backed owner/dispatcher/viewer/auditor roles, operator management, load board, calls, summary metrics, SMS reconciliation, audit and consent review, and privacy request workflow |
 | Application security | JWT authentication, bcrypt password verification, Twilio signature validation, Redis-backed rate limiting, request validation, masked caller phone in read models, CSP/security headers and production configuration guards |
 | Runtime packaging | PostgreSQL, Redis, API, SMS worker, reservation-maintenance worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
-| Database evolution | Alembic migrations through `0009_privacy_requests` |
+| Database evolution | Single Alembic migration chain through `0012_operator_token_version` (`0001`–`0012`) |
 
 ## Code-level corrections made during this audit
 
@@ -121,10 +121,10 @@ Before applying migration 0006 to an existing database, run a data preflight for
 No runtime result is claimed by this audit. The following evidence is still required against the exact merge candidate:
 
 1. Install backend dependencies; run compile/import checks, Ruff and the full pytest suite.
-2. Apply migrations from an empty PostgreSQL database and upgrade a representative database through migration 0010; run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
+2. Apply the complete migration chain from an empty PostgreSQL database through `0012_operator_token_version`; upgrade a representative legacy database through the same head, then run `alembic check`, including the PL/pgSQL immutable-evidence triggers and legacy consent backfill.
 3. Run the independent two-session PostgreSQL reservation tests, including competing callers and same-call retries.
 4. Install frontend dependencies and run the production Vite build; add and run browser tests for login, role-gated navigation, load posting, reservation completion/no-show/disputes, operator management, consent review and privacy requests.
-5. Validate `docker compose config`, apply migration `0010_reservation_hold_expiry` to PostgreSQL and build all images.
+5. Validate `docker compose config`, confirm Alembic reports one head at `0012_operator_token_version`, and build all images.
 6. Use controlled numbers to verify a real PSTN call, ConversationRelay WSS signature, speech turn handling, reconnect, end callback and driver/shipper SMS delivery.
 7. Verify STOP/START through Twilio Advanced Opt-Out, including provider-side suppression and the application's own outbox/alert state.
 8. Measure Gemini extraction accuracy and latency, including deterministic fallback, against representative driver speech.

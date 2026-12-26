@@ -9,7 +9,7 @@ This document is the product/commercial summary. The linked code audit is the au
 
 Njira is a hackathon prototype with a substantial single-operator core workflow: a driver calls, provides a route/capacity/pickup date, receives a database-backed offer, explicitly confirms a reservation, and triggers transactional SMS notifications to the driver and shipper. Operators can manage listings, reservation close-out and disputes; owners provision role-based staff accounts and review immutable audit/consent evidence. Verified privacy requests and configurable retention are also implemented.
 
-**Current classification: advanced single-installation pilot candidate, pending full validation.** It is not a production-verified release and should not be represented as 100% ready.
+**Current classification: advanced hackathon prototype / controlled-demonstration candidate, pending full validation.** It is not yet a customer pilot or production-verified release and should not be represented as 100% ready.
 
 ## What is implemented
 
