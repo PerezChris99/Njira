@@ -116,6 +116,7 @@ Do not use it with confidential or regulated customer workloads until the remain
 - [Reservation safety](docs/reservation-safety.md) — booking consistency and duplicate protection
 - [Twilio setup](docs/twilio-setup.md) — voice, ConversationRelay, SMS and opt-out integration
 - [Deployment](docs/deployment.md) — deployment configuration and service requirements
+- [Free Oracle deployment](docs/deployment-oracle-free.md) — Oracle Always Free VM, Supabase PostgreSQL, Upstash Redis and Caddy setup
 - [Hardening](docs/hardening.md) — security and reliability controls
 - [Load testing](docs/load-test.md) — staging load-test approach
 - [Code-level audit](docs/code-audit.md) — source review, remaining code gaps and validation gates
