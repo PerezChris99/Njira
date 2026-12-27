@@ -32,3 +32,10 @@ The frontend image is a production static build served by Nginx. The Dockerfile 
 - Do not treat the application as approved for confidential or regulated production workloads until retention, incident response, access review, backups and provider terms are formally reviewed.
 
 The repository does not deploy itself. Twilio numbers, ConversationRelay onboarding, production domains, external service credentials and hosted database/cache services must be supplied and tested by the operator.
+
+
+## Free hosted deployment
+
+A ready-to-configure Oracle Cloud Always Free topology is documented in [deployment-oracle-free.md](deployment-oracle-free.md). It uses an Oracle Ubuntu ARM64 VM for the API, workers, dashboard and Caddy reverse proxy, with Supabase Free PostgreSQL and Upstash Free Redis. Copy .env.oracle.example to .env.oracle on the VM and fill in provider credentials and connection strings. The deployment files contain no provider credentials and do not create cloud resources.
+
+This is a best-effort hackathon / low-volume pilot configuration, not a production SLA. Oracle may reclaim idle free instances, Supabase Free may pause inactive projects, and the free database tier does not include the backup guarantees required for commercial freight data.

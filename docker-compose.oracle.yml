@@ -1,0 +1,126 @@
+name: njira
+
+services:
+  migrate:
+    build:
+      context: ./backend
+    env_file: [.env.oracle]
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    networks: [runtime]
+
+  backend:
+    build:
+      context: ./backend
+    env_file: [.env.oracle]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - runtime
+      - edge
+
+  sms-worker:
+    build:
+      context: ./backend
+    env_file: [.env.oracle]
+    command: ["python", "-m", "scripts.run_sms_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [runtime]
+
+  reservation-maintainer:
+    build:
+      context: ./backend
+    env_file: [.env.oracle]
+    command: ["python", "-m", "scripts.run_reservation_maintenance"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [runtime]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/}
+    environment:
+      API_ORIGIN: ${PUBLIC_BASE_URL:?Set PUBLIC_BASE_URL in .env.oracle}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks: [edge]
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST in .env.oracle}
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/oracle/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      edge:
+        ipv4_address: 172.31.250.10
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  runtime:
+    driver: bridge
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
