@@ -79,7 +79,7 @@ Caddy obtains and renews public HTTPS certificates automatically when DNS points
 2. Set a strong database password and keep it in a password manager.
 3. Open Connect in the Supabase dashboard and select Session pooler. Use the exact hostname, port and username Supabase supplies; do not guess the region hostname.
 4. Use the session-pooler connection for this persistent SQLAlchemy service. Direct database connections can require IPv6; the shared pooler is the IPv4-compatible option.
-5. Convert the connection URL scheme to postgresql+asyncpg:// and use ?ssl=require for asyncpg. URL-encode special characters in the database password.
+5. Convert the connection URL scheme to postgresql+asyncpg:// and use ?sslmode=require for asyncpg. URL-encode special characters in the database password.
 
 The .env.oracle.example contains the required URL shape. Do not use the transaction-mode pooler URL for this persistent service.
 
