@@ -7,7 +7,7 @@ services:
     env_file: [.env.oracle]
     command: ["alembic", "upgrade", "head"]
     restart: "no"
-    networks: [njira]
+    networks: [runtime]
 
   backend:
     build:
@@ -29,7 +29,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    networks: [njira]
+    networks:
+      - runtime
+      - edge
 
   sms-worker:
     build:
@@ -46,7 +48,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    networks: [njira]
+    networks: [runtime]
 
   reservation-maintainer:
     build:
@@ -63,7 +65,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    networks: [njira]
+    networks: [runtime]
 
   frontend:
     build:
@@ -81,22 +83,20 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    networks: [njira]
+    networks: [edge]
 
   caddy:
     image: caddy:2-alpine
-    env_file: [.env.oracle]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST in .env.oracle}
     depends_on:
       backend:
         condition: service_healthy
       frontend:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
-      - "443:443/udp"
     volumes:
       - ./deploy/oracle/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -109,7 +109,7 @@ services:
         max-size: "10m"
         max-file: "3"
     networks:
-      njia:
+      edge:
         ipv4_address: 172.31.250.10
 
 volumes:
@@ -117,7 +117,9 @@ volumes:
   caddy_config:
 
 networks:
-  njia:
+  runtime:
+    driver: bridge
+  edge:
     driver: bridge
     ipam:
       config:
