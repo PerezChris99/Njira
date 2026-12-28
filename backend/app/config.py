@@ -153,7 +153,7 @@ class Settings(BaseSettings):
                 or public_url.query
                 or public_url.fragment
                 or not re.fullmatch(
-                    r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}",
+                    r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",
                     public_host,
                 )
                 or public_host != public_url.hostname.lower()
