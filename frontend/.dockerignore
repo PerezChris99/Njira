@@ -1,0 +1,21 @@
+# Never send local environment files or credentials to the frontend build.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Exclude local dependencies, generated output and development metadata.
+.git
+.gitignore
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+**/.vite/
+coverage/
+*.log
+.DS_Store

@@ -6,6 +6,7 @@
 - `/ws` validates the handshake signature, consumes Relay setup/prompt/end events and emits text tokens.
 - Redis stores per-call SessionState with a one-hour TTL. Process memory is permitted only in development.
 - PostgreSQL is the marketplace source of truth and stores loads, reservations, calls, load alerts and SMS outbox records.
+- Dedicated SMS, reservation-maintenance and retention workers process durable background work; configured retention deletes only eligible terminal call/SMS logs.
 - Gemini interprets spoken slots under a strict timeout. Every slot is validated against allowed values and database constraints.
 - The React dashboard uses a short-lived JWT to access admin APIs.
 

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     app_name: str = "Njira API"
     debug: bool = False
     public_base_url: str = ""
+    public_host: str = ""
     cors_origins: str = "http://localhost:5173"
     trusted_proxy_ips: str = ""
     log_level: str = "INFO"
@@ -115,6 +116,10 @@ class Settings(BaseSettings):
                 len(self.jwt_secret_key) < 32
                 or len(set(self.jwt_secret_key)) < 16
                 or self.jwt_secret_key.startswith("development-only")
+                or any(
+                    marker in self.jwt_secret_key.lower()
+                    for marker in ("replace", "change-me", "placeholder", "your-secret", "example")
+                )
             ):
                 raise ValueError("Set a unique JWT_SECRET_KEY of at least 32 characters")
             if not re.fullmatch(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}", self.admin_password_hash):
@@ -136,6 +141,7 @@ class Settings(BaseSettings):
             if not self.public_base_url.startswith("https://"):
                 raise ValueError("PUBLIC_BASE_URL must be HTTPS outside development")
             public_url = urlsplit(self.public_base_url)
+            public_host = self.public_host.strip().lower().rstrip(".")
             if (
                 public_url.scheme != "https"
                 or not public_url.hostname
@@ -146,9 +152,14 @@ class Settings(BaseSettings):
                 or public_url.path not in {"", "/"}
                 or public_url.query
                 or public_url.fragment
+                or not re.fullmatch(
+                    r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",
+                    public_host,
+                )
+                or public_host != public_url.hostname.lower()
             ):
                 raise ValueError(
-                    "PUBLIC_BASE_URL must be the public HTTPS origin, without a path or query"
+                    "PUBLIC_BASE_URL must be the public HTTPS origin and PUBLIC_HOST must be its matching bare hostname"
                 )
             if not self.database_url.startswith("postgresql+asyncpg://"):
                 raise ValueError("Set a PostgreSQL asyncpg DATABASE_URL")
@@ -167,12 +178,23 @@ class Settings(BaseSettings):
                     "DATABASE_URL must contain a strong, non-placeholder database password"
                 )
             redis_url = urlsplit(self.redis_url)
+            redis_host = (redis_url.hostname or "").lower()
+            redis_password = unquote(redis_url.password or "")
             if (
-                redis_url.scheme not in {"redis", "rediss"}
-                or not redis_url.hostname
-                or redis_url.hostname.endswith((".example", ".example.com", ".test", ".invalid"))
+                redis_url.scheme != "rediss"
+                or not redis_host
+                or redis_host.endswith((".example", ".example.com", ".test", ".invalid"))
+                or redis_host.startswith(("your-", "replace-", "placeholder"))
+                or not redis_url.username
+                or len(redis_password) < 24
+                or any(
+                    marker in redis_password.lower()
+                    for marker in ("replace", "change-me", "placeholder", "your_password", "upstash_password")
+                )
             ):
-                raise ValueError("REDIS_URL must use a real redis:// or rediss:// host")
+                raise ValueError(
+                    "REDIS_URL must use a real redis TLS URL with a strong non-placeholder password"
+                )
             if (
                 not self.twilio_account_sid
                 or len(self.twilio_auth_token) < 32

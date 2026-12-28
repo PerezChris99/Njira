@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --no-audit --no-fund
@@ -7,7 +7,7 @@ ARG VITE_API_BASE_URL=http://localhost:8000
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:stable-alpine
 ENV API_ORIGIN=http://localhost:8000
 ENV NGINX_ENVSUBST_FILTER=^API_ORIGIN$
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template

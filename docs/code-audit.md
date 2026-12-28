@@ -28,7 +28,7 @@ The audit also corrected several correctness risks around duplicate load creatio
 | Consent suppression | Signed STOP/START webhook, persistent opt-out state, alert deactivation, per-recipient locks and append-only consent evidence for voice opt-in, operator-attested shipper consent and inbound keywords |
 | Operator dashboard | Database-backed owner/dispatcher/viewer/auditor roles, operator management, load board, calls, summary metrics, SMS reconciliation, audit and consent review, and privacy request workflow |
 | Application security | JWT authentication, bcrypt password verification, Twilio signature validation, Redis-backed rate limiting, request validation, masked caller phone in read models, CSP/security headers and production configuration guards |
-| Runtime packaging | PostgreSQL, Redis, API, SMS worker, reservation-maintenance worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
+| Runtime packaging | PostgreSQL, Redis, API, SMS worker, reservation-maintenance worker, retention worker and Nginx-served frontend in Docker Compose; one-shot migration service runs before application services |
 | Database evolution | Single Alembic migration chain through `0012_operator_token_version` (`0001`–`0012`) |
 
 ## Code-level corrections made during this audit
