@@ -110,7 +110,7 @@ nano .env.oracle
 
 Replace every placeholder. Production startup requires:
 - `PUBLIC_HOST` and `PUBLIC_BASE_URL` to identify the same hostname.
-- `CORS_ORIGINS` and `API_ORIGIN` set to that HTTPS origin.
+- `CORS_ORIGINS` set to that HTTPS origin. Compose passes `PUBLIC_BASE_URL` to the frontend as its CSP `API_ORIGIN`.
 - A real Supabase `DATABASE_URL` using `postgresql+asyncpg://`.
 - A TLS `REDIS_URL`.
 - A unique JWT secret of at least 32 characters.
