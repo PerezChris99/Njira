@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: Njira
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: perez
+    autoDeployTrigger: commit
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
