@@ -54,7 +54,7 @@ When no suitable load is available, Njira can ask for permission to register the
 | Consent | Explicit driver opt-in, operator-attested shipper consent, purpose-specific evidence and persistent STOP/START suppression |
 | Operator workspace | Owner, dispatcher, viewer and auditor roles; owner MFA enforcement in production; account management; load board, governance views and operational health alerts |
 | Privacy and retention | Verified access export, guarded erasure, STOP suppression preservation and configurable call/SMS retention cleanup |
-| Runtime foundations | Alembic migrations, encrypted TOTP MFA and one-use recovery codes, Redis call state, rate limiting, security headers, trusted-proxy handling and Docker Compose services including SMS and reservation-maintenance workers |
+| Runtime foundations | Alembic migrations, encrypted TOTP MFA and one-use recovery codes, Redis call state, rate limiting, security headers, trusted-proxy handling and Docker Compose services including SMS, reservation-maintenance and retention workers |
 
 ### Initial market focus
 
